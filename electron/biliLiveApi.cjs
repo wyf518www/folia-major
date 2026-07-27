@@ -3,25 +3,40 @@
 // Bilibili live danmaku integration for the Electron main process.
 //
 // WHY THIS LIVES IN THE MAIN PROCESS
-//   1. CORS — the Bilibili HTTP endpoints (room/getInfo, getDanmuInfo,
-//      finger/spi, nav) send no CORS headers, so the renderer cannot fetch
-//      them. The main process (Node) can.
+//   1. CORS — Bilibili HTTP endpoints send no CORS headers; the renderer can't
+//      fetch them. The main process (Node) can.
 //   2. Brotli — Bilibili compresses danmaku frames with brotli, which the
-//      browser's DecompressionStream does NOT support. Node's zlib does.
-//   3. The renderer therefore only handles the "music" side (command parsing,
-//      provider search, queue). The main process owns the network: it resolves
-//      the connection, opens the WebSocket, authenticates, heartbeats, parses
-//      frames (brotli-aware), and pushes each chat message to the renderer via
-//      `bili-live:danmu`. Connection state is pushed via `bili-live:status`.
+//      browser's DecompressionStream cannot decode. Node's zlib can.
+//   3. Risk control (-352) — getDanmuInfo requires a WBI-signed request and a
+//      server-issued buvid3 (see resolve flow below), handled here.
+//
+// The renderer only handles the "music" side (command parsing, provider search,
+// queue). This module owns the network: it resolves the connection, opens the
+// WebSocket, authenticates, heartbeats, parses frames (brotli-aware), and pushes
+// each chat message to the renderer via `bili-live:danmu`.
 
 'use strict';
 
 const WebSocket = require('ws');
 const zlib = require('zlib');
+const crypto = require('crypto');
 
 const BILI_USER_AGENT =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const BILI_ORIGIN = 'https://live.bilibili.com';
+const BILI_HOME = 'https://www.bilibili.com/';
+
+// Shared browser-like headers for api.live.bilibili.com requests.
+const FULL_HEADERS = {
+    'User-Agent': BILI_USER_AGENT,
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    'Origin': BILI_ORIGIN,
+    'Referer': BILI_ORIGIN + '/',
+    'sec-fetch-site': 'same-site',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-dest': 'empty',
+};
 
 const HEADER_SIZE = 16;
 const OP_HEARTBEAT = 2;
@@ -33,79 +48,181 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
 const RECONNECT_BASE_MS = 3_000;
 const RECONNECT_MAX_MS = 30_000;
 
-let cachedBuvid = null;
+// WBI signature (https://github.com/SocialSisterYi/bilibili-API-collect)
+const MIXIN_KEY_ENC_TAB = [
+    46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+    27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+    37, 36, 25, 24, 11, 44, 26, 4, 20, 48, 40, 30, 6, 51, 16, 55,
+    7, 52, 1, 22, 21, 34, 17, 57, 59, 0, 56, 54, 60, 61, 63, 62,
+];
+
+const md5 = (value) => crypto.createHash('md5').update(value, 'utf8').digest('hex');
+
+const getMixinKey = (orig) => {
+    let out = '';
+    for (let i = 0; i < 32; i += 1) {
+        out += orig.charAt(MIXIN_KEY_ENC_TAB[i]);
+    }
+    return out;
+};
+
+const encodeWbi = (params, imgKey, subKey) => {
+    const mixinKey = getMixinKey(imgKey + subKey);
+    const wts = Math.floor(Date.now() / 1000);
+    const all = { ...params, wts };
+    const filterValue = (v) => String(v).replace(/[!'()*]/g, '');
+    const query = Object.keys(all)
+        .sort()
+        .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(filterValue(all[k]))}`)
+        .join('&');
+    return `${query}&w_rid=${md5(query + mixinKey)}`;
+};
+
+let cachedBuvid3 = '';
+let wbiKeys = null; // { imgKey, subKey }
 let controller = null;
 
-const fetchJson = async (url, { headers = {} } = {}) => {
-    const res = await fetch(url, { headers: { 'User-Agent': BILI_USER_AGENT, ...headers } });
-    if (!res.ok) {
-        throw new Error(`Bilibili request failed (${res.status}) for ${url}`);
+const log = (...args) => {
+    try {
+        console.log('[BiliLive]', ...args);
+    } catch (_err) {
+        // ignore
     }
+};
+
+const fetchText = async (url, { headers = {} } = {}) => {
+    const res = await fetch(url, { headers: { ...FULL_HEADERS, ...headers } });
+    if (!res.ok) {
+        throw new Error(`Bilibili request failed (${res.status})`);
+    }
+    return res;
+};
+
+const fetchJson = async (url, { headers = {} } = {}) => {
+    const res = await fetchText(url, { headers });
     return res.json();
 };
 
-const ensureBuvid = async () => {
-    if (cachedBuvid) return cachedBuvid;
+// A server-issued buvid3 (set when visiting the homepage) is accepted by the
+// danmaku risk control far better than the value from finger/spi.
+const ensureBuvid3 = async () => {
+    if (cachedBuvid3) {
+        return cachedBuvid3;
+    }
     try {
-        const data = await fetchJson('https://api.bilibili.com/x/frontend/finger/spi');
+        const res = await fetch(BILI_HOME, { headers: { 'User-Agent': BILI_USER_AGENT } });
+        const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+        for (const cookie of setCookies) {
+            const match = cookie.match(/buvid3=([^;]+)/);
+            if (match) {
+                cachedBuvid3 = match[1];
+                log('obtained server buvid3:', cachedBuvid3.slice(0, 12) + '...');
+                return cachedBuvid3;
+            }
+        }
+    } catch (error) {
+        log('failed to obtain server buvid3:', error.message);
+    }
+    // Fallback to finger/spi (less reliable but still worth trying).
+    try {
+        const data = await fetchJson('https://api.bilibili.com/x/frontend/finger/spi', { headers: {} });
         if (data && data.data && data.data.b_3) {
-            cachedBuvid = { b3: data.data.b_3, b4: data.data.b_4 || '' };
-            return cachedBuvid;
+            cachedBuvid3 = data.data.b_3;
+            return cachedBuvid3;
         }
     } catch (_err) {
-        // finger/spi is optional; a visitor connection can still work for many rooms.
+        // ignore
     }
-    cachedBuvid = { b3: '', b4: '' };
-    return cachedBuvid;
+    return '';
 };
 
-const buildCookie = (sessdata, buvid) => {
+const ensureWbiKeys = async (cookie) => {
+    if (wbiKeys) {
+        return wbiKeys;
+    }
+    const data = await fetchJson('https://api.bilibili.com/x/web-interface/nav', {
+        headers: cookie ? { Cookie: cookie } : {},
+    });
+    const wbiImg = data && data.data && data.data.wbi_img;
+    if (!wbiImg || !wbiImg.img_url || !wbiImg.sub_url) {
+        throw new Error('Failed to fetch Bilibili WBI keys.');
+    }
+    const imgKey = wbiImg.img_url.slice(wbiImg.img_url.lastIndexOf('/') + 1).split('.')[0];
+    const subKey = wbiImg.sub_url.slice(wbiImg.sub_url.lastIndexOf('/') + 1).split('.')[0];
+    wbiKeys = { imgKey, subKey };
+    return wbiKeys;
+};
+
+const buildCookie = (sessdata, buvid3) => {
     const parts = [];
+    if (buvid3) parts.push(`buvid3=${buvid3}`);
     if (sessdata) parts.push(`SESSDATA=${sessdata}`);
-    if (buvid && buvid.b3) parts.push(`buvid3=${buvid.b3}`);
-    if (buvid && buvid.b4) parts.push(`buvid4=${buvid.b4}`);
     return parts.join('; ');
 };
 
-const resolveRealRoomId = async (roomId, cookie) => {
-    const data = await fetchJson(
-        `https://api.live.bilibili.com/room/v1/Room/getInfo?room_id=${encodeURIComponent(roomId)}`,
-        { headers: cookie ? { Cookie: cookie } : {} },
-    );
-    if (!data || data.code !== 0 || !data.data) {
-        throw new Error((data && data.message) || 'Failed to resolve Bilibili room id.');
+// The old /room/v1/Room/getInfo endpoint now returns "方法getInfo未找到". Resolve
+// the real room id from the live page HTML instead (robust, no risk control).
+const resolveRealRoomId = async (roomId) => {
+    try {
+        const res = await fetchText(`${BILI_ORIGIN}/${encodeURIComponent(roomId)}`, {
+            headers: { Referer: `${BILI_ORIGIN}/${roomId}`, 'User-Agent': BILI_USER_AGENT },
+        });
+        const html = await res.text();
+        const match = html.match(/"room_id"\s*:\s*(\d+)/);
+        if (match) {
+            return Number(match[1]);
+        }
+    } catch (error) {
+        log('live-page room resolve failed, falling back to input:', error.message);
     }
-    return { realRoomId: data.data.room_id, title: data.data.title, liveStatus: data.data.live_status };
+    const asNumber = Number(roomId);
+    return Number.isFinite(asNumber) ? asNumber : roomId;
 };
 
 const resolveUid = async (cookie) => {
     if (!cookie) return 0;
     try {
-        const data = await fetchJson('https://api.bilibili.com/x/web-interface/nav', { headers: { Cookie: cookie } });
+        const data = await fetchJson('https://api.bilibili.com/x/web-interface/nav', {
+            headers: { Cookie: cookie },
+        });
         if (data && data.code === 0 && data.data && data.data.isLogin) {
             return data.data.mid || 0;
         }
     } catch (_err) {
-        // not logged in — fall back to anonymous (uid 0)
+        // not logged in — anonymous (uid 0)
     }
     return 0;
 };
 
 const getDanmuInfo = async (realRoomId, cookie) => {
-    const data = await fetchJson(
-        `https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?id=${realRoomId}&type=0`,
-        { headers: { Cookie: cookie } },
-    );
-    if (!data || data.code !== 0 || !data.data) {
-        throw new Error((data && data.message) || 'Failed to fetch Bilibili danmu info.');
+    await ensureWbiKeys(cookie);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        const query = encodeWbi({ id: realRoomId, type: 0 }, wbiKeys.imgKey, wbiKeys.subKey);
+        const url = `https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?${query}`;
+        const data = await fetchJson(url, { headers: { Cookie: cookie } });
+        if (data && data.code === 0 && data.data) {
+            const host = data.data.host_list && data.data.host_list[0];
+            if (!host) {
+                throw new Error('No Bilibili danmu host available.');
+            }
+            const port = host.wss_port || 443;
+            const wssUrl = port === 443 ? `wss://${host.host}/sub` : `wss://${host.host}:${port}/sub`;
+            return { token: data.data.token || '', wssUrl };
+        }
+        // -352 = risk control / WBI signature error: refresh keys and retry once.
+        if (data && data.code === -352) {
+            log('getDanmuInfo -352, refreshing WBI keys (attempt', attempt + 1, ')');
+            wbiKeys = null;
+            try {
+                await ensureWbiKeys(cookie);
+            } catch (_err) {
+                // keep going; next loop will surface the error
+            }
+            continue;
+        }
+        throw new Error((data && data.message) || `getDanmuInfo failed (code ${data && data.code})`);
     }
-    const host = data.data.host_list && data.data.host_list[0];
-    if (!host) {
-        throw new Error('No Bilibili danmu host available.');
-    }
-    const port = host.wss_port || 443;
-    const wssUrl = port === 443 ? `wss://${host.host}/sub` : `wss://${host.host}:${port}/sub`;
-    return { token: data.data.token || '', wssUrl };
+    throw new Error('B站风控校验失败 (-352)。请在设置中填入 SESSDATA（登录 Cookie）后重试。');
 };
 
 const resolveDanmu = async (roomId, sessdata) => {
@@ -114,11 +231,14 @@ const resolveDanmu = async (roomId, sessdata) => {
     if (!trimmedRoom) {
         throw new Error('Room id is required.');
     }
-    const buvid = await ensureBuvid();
-    const cookie = buildCookie(trimmedSessdata, buvid);
-    const { realRoomId } = await resolveRealRoomId(trimmedRoom, cookie);
+
+    const buvid3 = await ensureBuvid3();
+    const cookie = buildCookie(trimmedSessdata, buvid3);
+    const realRoomId = await resolveRealRoomId(trimmedRoom);
     const uid = await resolveUid(cookie);
+    log(`resolved room ${trimmedRoom} -> real ${realRoomId}, uid ${uid}`);
     const { token, wssUrl } = await getDanmuInfo(realRoomId, cookie);
+    log('getDanmuInfo ok, token length', token.length);
     return { wssUrl, token, uid, realRoomId };
 };
 
@@ -127,9 +247,9 @@ const buildPacket = (op, bodyStr) => {
     const header = Buffer.alloc(HEADER_SIZE);
     header.writeUInt32BE(HEADER_SIZE + body.length, 0);
     header.writeUInt16BE(HEADER_SIZE, 4);
-    header.writeUInt16BE(1, 6); // client -> server protocol version
+    header.writeUInt16BE(1, 6);
     header.writeUInt32BE(op, 8);
-    header.writeUInt32BE(1, 12); // sequence
+    header.writeUInt32BE(1, 12);
     return Buffer.concat([header, body]);
 };
 
@@ -142,6 +262,7 @@ class BiliLiveDanmuController {
         this.running = false;
         this.roomId = '';
         this.sessdata = '';
+        this.realRoomId = '';
         this.attempt = 0;
     }
 
@@ -151,7 +272,7 @@ class BiliLiveDanmuController {
                 this.sender.send(channel, payload);
             }
         } catch (_err) {
-            // ignore send failures (renderer may have navigated away)
+            // ignore
         }
     }
 
@@ -213,12 +334,14 @@ class BiliLiveDanmuController {
             connInfo = await resolveDanmu(this.roomId, this.sessdata);
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            log('resolve failed:', message);
             this.emitStatus('error', message);
             this.scheduleReconnect();
             return;
         }
 
         if (!this.running) return;
+        this.realRoomId = connInfo.realRoomId;
 
         let ws;
         try {
@@ -234,6 +357,7 @@ class BiliLiveDanmuController {
 
         ws.on('open', () => {
             if (!this.running || this.ws !== ws) return;
+            log('ws open, sending auth (realRoomId', this.realRoomId + ')');
             this.sendAuth(connInfo.token, connInfo.uid);
             this.startHeartbeat();
         });
@@ -243,17 +367,18 @@ class BiliLiveDanmuController {
             try {
                 this.parseFrames(Buffer.isBuffer(data) ? data : Buffer.from(data));
             } catch (error) {
-                this.emitStatus('error', error instanceof Error ? error.message : 'frame parse error');
+                log('frame parse error:', error.message);
             }
         });
 
-        ws.on('error', () => {
+        ws.on('error', (err) => {
             if (this.ws !== ws) return;
-            // close will follow and trigger reconnect
+            log('ws error:', err.message);
         });
 
-        ws.on('close', () => {
+        ws.on('close', (code, reason) => {
             if (this.ws !== ws) return;
+            log('ws close:', code, reason.toString());
             this.clearHeartbeat();
             this.ws = null;
             if (this.running) {
@@ -266,8 +391,8 @@ class BiliLiveDanmuController {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
         const body = JSON.stringify({
             uid,
-            roomid: Number(this.roomId),
-            protover: PROTO_BROTLI, // request brotli; we decompress with Node zlib
+            roomid: this.realRoomId,
+            protover: PROTO_BROTLI,
             platform: 'web',
             type: 2,
             key: token,
@@ -312,7 +437,6 @@ class BiliLiveDanmuController {
                     this.handleCommand(body.toString('utf8'));
                 }
             }
-            // operation === 3 (viewer count) is ignored
 
             offset += packetLength;
         }
@@ -323,13 +447,16 @@ class BiliLiveDanmuController {
         try {
             parsed = JSON.parse(body.toString('utf8'));
         } catch (_err) {
+            log('malformed auth reply');
             this.emitStatus('error', 'Malformed Bilibili auth reply.');
             return;
         }
         if (parsed.code === 0) {
+            log('auth ok');
             this.attempt = 0;
             this.emitStatus('connected');
         } else {
+            log('auth rejected, code', parsed.code);
             this.emitStatus('error', `Bilibili auth rejected (code ${parsed.code}).`);
             this.scheduleReconnect();
         }
@@ -359,7 +486,6 @@ const registerBiliLiveIpc = (ipcMain) => {
         if (!controller) {
             controller = new BiliLiveDanmuController(event.sender);
         } else {
-            // adopt the latest sender (e.g. after a window reload)
             controller.sender = event.sender;
         }
         await controller.start({
