@@ -150,13 +150,21 @@ export interface BiliLiveLastRequest {
     ts: number;
 }
 
+export interface BiliLiveLastDanmu {
+    text: string;
+    uname: string;
+    matched: boolean;
+    ts: number;
+}
+
 export interface BiliLiveStatusSnapshot {
     status: BiliLiveStatus;
     detail?: string;
     lastRequest: BiliLiveLastRequest | null;
+    lastDanmu: BiliLiveLastDanmu | null;
 }
 
-let statusSnapshot: BiliLiveStatusSnapshot = { status: 'idle', lastRequest: null };
+let statusSnapshot: BiliLiveStatusSnapshot = { status: 'idle', lastRequest: null, lastDanmu: null };
 const statusListeners = new Set<() => void>();
 
 export const getBiliLiveStatusSnapshot = (): BiliLiveStatusSnapshot => statusSnapshot;

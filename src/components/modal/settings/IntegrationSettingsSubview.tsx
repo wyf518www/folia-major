@@ -716,6 +716,13 @@ const IntegrationSettingsSubview: React.FC<IntegrationSettingsSubviewProps> = ({
                                                 : (t('biliLive.lastRequest', { uname: biliLiveStatus.lastRequest.uname, keyword: biliLiveStatus.lastRequest.keyword }) as string)}
                                         </div>
                                     )}
+                                    {biliLiveStatus.lastDanmu && (
+                                        <div className="text-[11px] opacity-50 break-words" style={{ color: 'var(--text-secondary)' }}>
+                                            <span>{biliLiveStatus.lastDanmu.matched ? '✓ ' : '· '}</span>
+                                            <span className="opacity-80">{biliLiveStatus.lastDanmu.uname}:</span> {biliLiveStatus.lastDanmu.text}
+                                            {!biliLiveStatus.lastDanmu.matched && <span className="opacity-70"> ({t('biliLive.notMatched') || 'not a 点歌 command'})</span>}
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div className={`rounded-xl border p-3 space-y-2 ${settingsCardClass}`}>

@@ -143,6 +143,9 @@ export const useBiliLiveSongRequest = ({
     const handleDanmu = useCallback((danmu: { text: string; uname: string; ts: number }) => {
         const cfg = searchConfigRef.current;
         const keyword = extractSongKeyword(danmu.text, cfg.keywords);
+        // Record every received danmaku (matched or not) so the settings panel
+        // can show whether chat is flowing and whether the command matched.
+        setBiliLiveStatus({ lastDanmu: { text: danmu.text, uname: danmu.uname, matched: Boolean(keyword), ts: danmu.ts } });
         if (!keyword) {
             return;
         }

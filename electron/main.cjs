@@ -2794,6 +2794,18 @@ function createWindow(options = {}) {
     win.webContents.openDevTools();
   }
 
+  // Allow toggling DevTools in any build (the app shows no menu bar by default),
+  // so integration features like Bilibili 点歌 can be debugged without a dev runtime.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const isF12 = input.key === 'F12';
+    const isCtrlShiftI = input.control && input.shift && (input.key === 'i' || input.key === 'I');
+    if (isF12 || isCtrlShiftI) {
+      win.webContents.toggleDevTools();
+      event.preventDefault();
+    }
+  });
+
   if (isMaximized) {
     win.maximize();
   }

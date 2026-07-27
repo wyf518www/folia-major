@@ -9,6 +9,7 @@ export default {
     "statusUnavailable": "Unavailable",
     "lastRequest": "{{uname}} requested: {{keyword}}",
     "lastRequestWithSong": "{{uname}} → {{title}}",
+    "notMatched": "not a 点歌 command",
     "roomId": "Room ID",
     "roomIdHint": "The Bilibili live room id (short or real id).",
     "sessdata": "SESSDATA (optional)",

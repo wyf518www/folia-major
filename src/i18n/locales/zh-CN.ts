@@ -9,6 +9,7 @@ export default {
     "statusUnavailable": "不可用",
     "lastRequest": "{{uname}} 点歌：{{keyword}}",
     "lastRequestWithSong": "{{uname}} → {{title}}",
+    "notMatched": "不是点歌指令",
     "roomId": "直播间 ID",
     "roomIdHint": "B站直播间号（短号或真实房间号均可）。",
     "sessdata": "SESSDATA（可选）",
