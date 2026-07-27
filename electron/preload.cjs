@@ -171,4 +171,9 @@ contextBridge.exposeInMainWorld('electron', {
         ipcRenderer.on('bili-live:status', listener);
         return () => ipcRenderer.removeListener('bili-live:status', listener);
     },
+    onBiliLiveLog: (callback) => {
+        const listener = (_event, entry) => callback(entry);
+        ipcRenderer.on('bili-live:log', listener);
+        return () => ipcRenderer.removeListener('bili-live:log', listener);
+    },
 });

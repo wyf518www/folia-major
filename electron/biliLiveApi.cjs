@@ -264,6 +264,8 @@ class BiliLiveDanmuController {
         this.sessdata = '';
         this.realRoomId = '';
         this.attempt = 0;
+        this.frameCount = 0;
+        this.seenCmds = new Set();
     }
 
     send(channel, payload) {
@@ -278,6 +280,20 @@ class BiliLiveDanmuController {
 
     emitStatus(status, detail) {
         this.send('bili-live:status', { status, detail });
+    }
+
+    // Forward a log line to the renderer (DevTools console) AND the main terminal,
+    // so danmaku reception can be debugged without a separate terminal.
+    flog(...args) {
+        const message = args
+            .map((arg) => (arg && typeof arg === 'object' ? JSON.stringify(arg) : String(arg)))
+            .join(' ');
+        try {
+            console.log('[BiliLive]', message);
+        } catch (_err) {
+            // ignore
+        }
+        this.send('bili-live:log', { message });
     }
 
     async start({ roomId, sessdata } = {}) {
@@ -334,7 +350,7 @@ class BiliLiveDanmuController {
             connInfo = await resolveDanmu(this.roomId, this.sessdata);
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            log('resolve failed:', message);
+            this.flog('resolve failed:', message);
             this.emitStatus('error', message);
             this.scheduleReconnect();
             return;
@@ -357,7 +373,7 @@ class BiliLiveDanmuController {
 
         ws.on('open', () => {
             if (!this.running || this.ws !== ws) return;
-            log('ws open, sending auth (realRoomId', this.realRoomId + ')');
+            this.flog('ws open, sending auth (realRoomId', this.realRoomId + ')');
             this.sendAuth(connInfo.token, connInfo.uid);
             this.startHeartbeat();
         });
@@ -367,18 +383,18 @@ class BiliLiveDanmuController {
             try {
                 this.parseFrames(Buffer.isBuffer(data) ? data : Buffer.from(data));
             } catch (error) {
-                log('frame parse error:', error.message);
+                this.flog('frame parse error:', error.message);
             }
         });
 
         ws.on('error', (err) => {
             if (this.ws !== ws) return;
-            log('ws error:', err.message);
+            this.flog('ws error:', err.message);
         });
 
         ws.on('close', (code, reason) => {
             if (this.ws !== ws) return;
-            log('ws close:', code, reason.toString());
+            this.flog('ws close:', code, reason.toString());
             this.clearHeartbeat();
             this.ws = null;
             if (this.running) {
@@ -430,9 +446,14 @@ class BiliLiveDanmuController {
             if (operation === OP_AUTH_REPLY) {
                 this.handleAuthReply(body);
             } else if (operation === OP_MESSAGE) {
+                this.frameCount += 1;
                 if (protoVersion === PROTO_BROTLI) {
-                    const decompressed = zlib.brotliDecompressSync(body);
-                    this.parseFrames(decompressed);
+                    try {
+                        const decompressed = zlib.brotliDecompressSync(body);
+                        this.parseFrames(decompressed);
+                    } catch (error) {
+                        this.flog('brotli decompress error:', error.message);
+                    }
                 } else {
                     this.handleCommand(body.toString('utf8'));
                 }
@@ -447,16 +468,16 @@ class BiliLiveDanmuController {
         try {
             parsed = JSON.parse(body.toString('utf8'));
         } catch (_err) {
-            log('malformed auth reply');
+            this.flog('malformed auth reply');
             this.emitStatus('error', 'Malformed Bilibili auth reply.');
             return;
         }
         if (parsed.code === 0) {
-            log('auth ok');
+            this.flog('auth ok');
             this.attempt = 0;
             this.emitStatus('connected');
         } else {
-            log('auth rejected, code', parsed.code);
+            this.flog('auth rejected, code', parsed.code);
             this.emitStatus('error', `Bilibili auth rejected (code ${parsed.code}).`);
             this.scheduleReconnect();
         }
@@ -471,12 +492,18 @@ class BiliLiveDanmuController {
             return;
         }
         const cmd = parsed.cmd || '';
+        // Log each message type once so we can confirm frames are flowing.
+        if (!this.seenCmds.has(cmd)) {
+            this.seenCmds.add(cmd);
+            this.flog('cmd:', cmd);
+        }
         if (!cmd.startsWith('DANMU_MSG')) return;
         const info = parsed.info;
         if (!Array.isArray(info)) return;
         const text = typeof info[1] === 'string' ? info[1] : '';
         const uname = Array.isArray(info[2]) && typeof info[2][1] === 'string' ? info[2][1] : '';
         if (!text) return;
+        this.flog('DANMU_MSG:', uname + ':', text);
         this.send('bili-live:danmu', { text, uname, ts: Date.now() });
     }
 }

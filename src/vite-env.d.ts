@@ -571,6 +571,7 @@ declare global {
       biliLiveStop: () => Promise<boolean>;
       onBiliLiveDanmu: (callback: (danmu: { text: string; uname: string; ts: number }) => void) => () => void;
       onBiliLiveStatus: (callback: (status: { status: string; detail?: string }) => void) => () => void;
+      onBiliLiveLog: (callback: (entry: { message: string }) => void) => () => void;
     };
   }
 }

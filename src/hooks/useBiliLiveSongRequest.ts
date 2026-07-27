@@ -173,7 +173,7 @@ export const useBiliLiveSongRequest = ({
     // Receive parsed danmaku + connection status from the main process.
     useEffect(() => {
         const electronApi = window.electron;
-        if (!electronApi?.onBiliLiveDanmu || !electronApi?.onBiliLiveStatus) {
+        if (!electronApi?.onBiliLiveDanmu || !electronApi?.onBiliLiveStatus || !electronApi?.onBiliLiveLog) {
             return;
         }
         const unsubscribeDanmu = electronApi.onBiliLiveDanmu(handleDanmu);
@@ -183,9 +183,14 @@ export const useBiliLiveSongRequest = ({
             setDetail(nextDetail);
             setBiliLiveStatus({ status: typedStatus, detail: nextDetail });
         });
+        const unsubscribeLog = electronApi.onBiliLiveLog(({ message }) => {
+            // eslint-disable-next-line no-console
+            console.log('[BiliLive]', message);
+        });
         return () => {
             unsubscribeDanmu();
             unsubscribeStatus();
+            unsubscribeLog();
         };
     }, [handleDanmu]);
 
