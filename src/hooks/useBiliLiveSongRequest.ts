@@ -13,8 +13,9 @@
 // search.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SongResult, StatusMessage } from '../types';
+import { PlayerState, type SongResult, type StatusMessage } from '../types';
 import { getOnlineMusicProvider } from '../services/onlineMusic/providerRegistry';
+import { isSongUnavailable } from '../services/onlineMusic/songAvailability';
 import {
     extractSongKeyword,
     getBiliLiveConfig,
@@ -35,6 +36,8 @@ type UseBiliLiveSongRequestParams = {
     playSongNow: (song: SongResult) => void;
     setStatusMessage: (message: StatusMessage | null) => void;
     t: Translate;
+    currentSong: SongResult | null;
+    playerState: PlayerState;
 };
 
 type UseBiliLiveSongRequestResult = {
@@ -49,6 +52,8 @@ export const useBiliLiveSongRequest = ({
     playSongNow,
     setStatusMessage,
     t,
+    currentSong,
+    playerState,
 }: UseBiliLiveSongRequestParams): UseBiliLiveSongRequestResult => {
     const [config, setConfig] = useState<BiliLiveConfig>(() => getBiliLiveConfig());
     const [status, setStatus] = useState<BiliLiveStatus>('idle');
@@ -61,6 +66,8 @@ export const useBiliLiveSongRequest = ({
     const playSongNowRef = useRef(playSongNow);
     const setStatusMessageRef = useRef(setStatusMessage);
     const searchConfigRef = useRef<BiliLiveConfig>(config);
+    const currentSongRef = useRef<SongResult | null>(currentSong);
+    const playerStateRef = useRef<PlayerState>(playerState);
     const dedupeRef = useRef<Map<string, number>>(new Map());
     const inFlightRef = useRef<Set<string>>(new Set());
 
@@ -68,6 +75,8 @@ export const useBiliLiveSongRequest = ({
     playSongNowRef.current = playSongNow;
     setStatusMessageRef.current = setStatusMessage;
     searchConfigRef.current = config;
+    currentSongRef.current = currentSong;
+    playerStateRef.current = playerState;
 
     // Subscribe to config changes from the settings UI.
     useEffect(() => subscribeBiliLiveConfig(setConfig), []);
@@ -84,19 +93,27 @@ export const useBiliLiveSongRequest = ({
         };
 
         commitLastRequest({ uname, keyword, status: 'searching', ts: Date.now() });
+        // eslint-disable-next-line no-console
+        console.log('[BiliLiveHook] request', { uname, keyword, provider: cfg.provider });
 
-        let song: SongResult | null = null;
+        let items: SongResult[] = [];
         try {
             const provider = getOnlineMusicProvider(cfg.provider);
-            const page = await provider?.search?.searchSongs(keyword, cfg.limit, 0);
-            const items = page?.items;
-            song = items && items.length > 0 ? items[0] : null;
+            // Search a few extra so we can skip results that are unavailable
+            // (VIP / no-copyright) when not logged in.
+            const page = await provider?.search?.searchSongs(keyword, Math.max(cfg.limit, 5), 0);
+            items = page?.items ?? [];
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            // eslint-disable-next-line no-console
+            console.warn('[BiliLiveHook] search failed', message);
             commitLastRequest({ uname, keyword, status: 'error', ts: Date.now() });
             flashStatus({ type: 'error', text: t('biliLive.searchFailed', { keyword, error: message }) });
             return;
         }
+
+        // Prefer the first playable result; fall back to the top result.
+        const song: SongResult | null = (items.find((candidate) => !isSongUnavailable(candidate)) ?? items[0]) ?? null;
 
         if (!song) {
             commitLastRequest({ uname, keyword, status: 'notFound', ts: Date.now() });
@@ -104,7 +121,15 @@ export const useBiliLiveSongRequest = ({
             return;
         }
 
-        if (cfg.playMode === 'play') {
+        // "Play now" mode plays immediately. "Queue" mode still plays immediately
+        // when nothing is currently playing — otherwise a request would sit
+        // silently in the queue while the player is idle.
+        const isIdle = !currentSongRef.current || playerStateRef.current === PlayerState.IDLE;
+        const wantPlayNow = cfg.playMode === 'play' || isIdle;
+        // eslint-disable-next-line no-console
+        console.log('[BiliLiveHook] picked', song.name, { playNow: wantPlayNow, idle: isIdle });
+
+        if (wantPlayNow) {
             playSongNowRef.current(song);
             commitLastRequest({ uname, keyword, title: song.name, status: 'played', ts: Date.now() });
             flashStatus({ type: 'success', text: t('biliLive.playing', { title: song.name, uname }) });
@@ -121,6 +146,8 @@ export const useBiliLiveSongRequest = ({
         if (!keyword) {
             return;
         }
+        // eslint-disable-next-line no-console
+        console.log('[BiliLiveHook] matched command', { text: danmu.text, uname: danmu.uname, keyword });
 
         // Debounce: ignore the exact same keyword repeated within the window,
         // and skip while an identical request is already in flight.

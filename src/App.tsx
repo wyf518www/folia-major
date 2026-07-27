@@ -1457,6 +1457,8 @@ export default function App() {
         playSongNow: handleQueueAddAndPlay,
         setStatusMessage: setStatusMsg,
         t,
+        currentSong,
+        playerState,
     });
 
     const {

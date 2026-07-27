@@ -28,8 +28,8 @@ export const DEFAULT_BILI_LIVE_CONFIG: BiliLiveConfig = {
     sessdata: '',
     keywords: '点歌,song,点一首',
     provider: 'netease',
-    playMode: 'queue',
-    limit: 1,
+    playMode: 'play',
+    limit: 5,
     dedupeWindowMs: 8000,
 };
 
