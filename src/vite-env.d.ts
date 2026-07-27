@@ -567,6 +567,10 @@ declare global {
       onStageExternalPlayRequest: (callback: (request: StageExternalPlayRequest) => void) => () => void;
       onStagePlayerControlRequest: (callback: (request: StagePlayerControlRequest) => void) => () => void;
       onStagePlayerQueueRequest: (callback: (request: StagePlayerQueueRequest) => void) => () => void;
+      biliLiveStart: (payload: { roomId: string | number; sessdata?: string }) => Promise<boolean>;
+      biliLiveStop: () => Promise<boolean>;
+      onBiliLiveDanmu: (callback: (danmu: { text: string; uname: string; ts: number }) => void) => () => void;
+      onBiliLiveStatus: (callback: (status: { status: string; detail?: string }) => void) => () => void;
     };
   }
 }

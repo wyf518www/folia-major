@@ -159,4 +159,16 @@ contextBridge.exposeInMainWorld('electron', {
         return () => ipcRenderer.removeListener('stage-player-queue-request', listener);
     },
     debugGetRenderedFonts: (selector) => ipcRenderer.invoke('debug-get-rendered-fonts', selector),
+    biliLiveStart: (payload) => ipcRenderer.invoke('bili-live:start', payload),
+    biliLiveStop: () => ipcRenderer.invoke('bili-live:stop'),
+    onBiliLiveDanmu: (callback) => {
+        const listener = (_event, danmu) => callback(danmu);
+        ipcRenderer.on('bili-live:danmu', listener);
+        return () => ipcRenderer.removeListener('bili-live:danmu', listener);
+    },
+    onBiliLiveStatus: (callback) => {
+        const listener = (_event, status) => callback(status);
+        ipcRenderer.on('bili-live:status', listener);
+        return () => ipcRenderer.removeListener('bili-live:status', listener);
+    },
 });

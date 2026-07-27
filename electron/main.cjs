@@ -11,7 +11,12 @@ const { DEFAULT_DISCORD_APPLICATION_ID, createDiscordPresenceController } = requ
 const { createVoiceInputPauseMonitor } = require('./voiceInputPause.cjs');
 const { getReleaseUrl, getUpdateProviderConfig, resolveReleaseChannel } = require('./updateChannels.cjs');
 const { sanitizeDualTheme: sanitizeGeneratedDualTheme } = require('../shared/themeSanitizer.cjs');
+const biliLiveApi = require('./biliLiveApi.cjs');
 const useLinuxGraphicsDebugMode = process.env.ELECTRON_LINUX_PACKAGED_GRAPHICS === 'true';
+
+// Bilibili live danmaku resolver — registered early so the renderer can call it
+// as soon as the Bilibili 点歌 feature is enabled. See electron/biliLiveApi.cjs.
+biliLiveApi.registerBiliLiveIpc(ipcMain);
 const isAppImageRuntime =
   process.platform === 'linux' &&
   (Boolean(process.env.APPIMAGE) || Boolean(process.env.APPDIR) || useLinuxGraphicsDebugMode);

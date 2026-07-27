@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Activity, AlertCircle, Check, Loader2, Server, Trash2 } from 'lucide-react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { Activity, AlertCircle, Check, Loader2, Radio, Server, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import type { NowPlayingConnectionStatus, StageSource, StageStatus, Theme } from '../../../types';
@@ -12,6 +12,16 @@ import { resolveWebObsTarget } from '../../../utils/webObsTarget';
 import { ObsCopyUrlButton } from '../../shared/ObsCopyUrlButton';
 import { hasCustomObsFont } from '../../../utils/visualSettingsConfig';
 import { useSettingsUiStore } from '../../../stores/useSettingsUiStore';
+import {
+    getBiliLiveConfig,
+    getBiliLiveStatusSnapshot,
+    setBiliLiveConfig,
+    subscribeBiliLiveStatus,
+    type BiliLiveConfig,
+    type BiliLivePlayMode,
+    type BiliLiveProvider,
+    type BiliLiveStatusSnapshot,
+} from '../../../services/biliLive/biliLiveConfig';
 
 // src/components/modal/settings/IntegrationSettingsSubview.tsx
 // Integration settings for Discord, Stage, Now Playing, OBS, and Navidrome.
@@ -187,6 +197,24 @@ const IntegrationSettingsSubview: React.FC<IntegrationSettingsSubviewProps> = ({
         }
     })();
     const commitPlayerCapHost = () => setPlayerCapHost(playerCapHostDraft.trim() || 'localhost:8765');
+    // Bilibili live 点歌 config: read/written directly through the config module so
+    // the live hook (and this panel) stay in sync without extra prop plumbing.
+    const biliLiveStatus = useSyncExternalStore(subscribeBiliLiveStatus, getBiliLiveStatusSnapshot) as BiliLiveStatusSnapshot;
+    const [biliLiveConfigState, setBiliLiveConfigState] = useState<BiliLiveConfig>(() => getBiliLiveConfig());
+    const updateBiliLive = (partial: Partial<BiliLiveConfig>) => {
+        setBiliLiveConfigState(setBiliLiveConfig(partial));
+    };
+    const biliLiveStatusLabel = (() => {
+        switch (biliLiveStatus.status) {
+            case 'connected': return t('status.connected');
+            case 'connecting':
+            case 'reconnecting': return t('status.connecting');
+            case 'unavailable': return t('biliLive.statusUnavailable');
+            case 'error': return t('status.disconnected');
+            default: return t('options.updateCheckDisabled');
+        }
+    })();
+    const biliLiveConnected = biliLiveStatus.status === 'connected';
     const nowPlayingStatusLabel = getNowPlayingStatusLabel(nowPlayingConnectionStatus);
     const maskStageTokenWithT = (token: string | null | undefined) => maskStageToken(token, t);
     const discordPresenceStatusLabel = (() => {
@@ -633,6 +661,156 @@ const IntegrationSettingsSubview: React.FC<IntegrationSettingsSubviewProps> = ({
                                 </div>
 
                                 {stageSource === 'playercap' ? renderPlayerCapPanel() : renderNowPlayingPanel()}
+                            </div>
+                        )}
+                    </div>
+                </section>
+            )}
+
+            {isElectron && (
+                <section>
+                    <h3 className="text-sm font-bold uppercase tracking-wider opacity-50 mb-4 flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+                        <Radio size={14} /> {t('biliLive.title') || 'Bilibili Live 点歌'}
+                    </h3>
+                    <div className={`p-4 rounded-xl border space-y-4 ${settingsCardClass}`}>
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="space-y-1">
+                                <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                                    {t('biliLive.enable') || 'Enable Bilibili live song requests'}
+                                </div>
+                                <div className="text-[10px] opacity-40 max-w-[360px]" style={{ color: 'var(--text-secondary)' }}>
+                                    {t('biliLive.enableDesc') || 'Listen to a Bilibili live room and play requested songs in Folia. Viewers type a command like "点歌 歌名" to add a song.'}
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => updateBiliLive({ enabled: !biliLiveConfigState.enabled })}
+                                className={`w-12 h-6 rounded-full p-1 transition-colors shrink-0 ${!biliLiveConfigState.enabled ? toggleOffBackgroundClass : ''}`}
+                                style={{ backgroundColor: biliLiveConfigState.enabled ? theme?.secondaryColor || 'rgba(114, 119, 134, 1)' : undefined }}
+                                aria-label={t('biliLive.enable') || 'Enable Bilibili live song requests'}
+                            >
+                                <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${biliLiveConfigState.enabled ? 'translate-x-6' : 'translate-x-0'}`} />
+                            </button>
+                        </div>
+
+                        {biliLiveConfigState.enabled && (
+                            <div className="space-y-3">
+                                <div className={`rounded-xl border p-3 space-y-2 ${settingsCardClass}`}>
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                            {t('biliLive.connectionStatus') || 'Connection'}
+                                        </div>
+                                        <span className={`shrink-0 px-2 py-1 rounded-full text-[10px] ${biliLiveConnected ? successBgColor : errorBgColor} ${biliLiveConnected ? successTextColor : errorTextColor}`}>
+                                            {biliLiveStatusLabel}
+                                        </span>
+                                    </div>
+                                    {biliLiveStatus.detail && !biliLiveConnected && (
+                                        <div className="text-[11px] opacity-60 break-words" style={{ color: 'var(--text-secondary)' }}>
+                                            {biliLiveStatus.detail}
+                                        </div>
+                                    )}
+                                    {biliLiveStatus.lastRequest && (
+                                        <div className="text-[11px] opacity-60 break-words" style={{ color: 'var(--text-secondary)' }}>
+                                            {biliLiveStatus.lastRequest.title
+                                                ? (t('biliLive.lastRequestWithSong', { uname: biliLiveStatus.lastRequest.uname, title: biliLiveStatus.lastRequest.title }) as string)
+                                                : (t('biliLive.lastRequest', { uname: biliLiveStatus.lastRequest.uname, keyword: biliLiveStatus.lastRequest.keyword }) as string)}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className={`rounded-xl border p-3 space-y-2 ${settingsCardClass}`}>
+                                    <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                        {t('biliLive.roomId') || 'Room ID'}
+                                    </div>
+                                    <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        value={biliLiveConfigState.roomId}
+                                        onChange={(e) => updateBiliLive({ roomId: e.target.value })}
+                                        placeholder="12345"
+                                        className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-white/30 transition-colors"
+                                        style={{ color: 'var(--text-primary)' }}
+                                    />
+                                    <div className="text-[10px] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                        {t('biliLive.roomIdHint') || 'The Bilibili live room id (short or real id).'}
+                                    </div>
+                                </div>
+
+                                <div className={`rounded-xl border p-3 space-y-2 ${settingsCardClass}`}>
+                                    <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                        {t('biliLive.sessdata') || 'SESSDATA (optional)'}
+                                    </div>
+                                    <input
+                                        type="password"
+                                        value={biliLiveConfigState.sessdata}
+                                        onChange={(e) => updateBiliLive({ sessdata: e.target.value })}
+                                        placeholder="SESSDATA cookie value"
+                                        className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-white/30 transition-colors"
+                                        style={{ color: 'var(--text-primary)' }}
+                                    />
+                                    <div className="text-[10px] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                        {t('biliLive.sessdataHint') || 'Optional. Improves connection reliability. Stored locally only.'}
+                                    </div>
+                                </div>
+
+                                <div className={`rounded-xl border p-3 space-y-2 ${settingsCardClass}`}>
+                                    <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                        {t('biliLive.keywords') || 'Command prefixes'}
+                                    </div>
+                                    <input
+                                        type="text"
+                                        value={biliLiveConfigState.keywords}
+                                        onChange={(e) => updateBiliLive({ keywords: e.target.value })}
+                                        placeholder="点歌,song,点一首"
+                                        className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-white/30 transition-colors"
+                                        style={{ color: 'var(--text-primary)' }}
+                                    />
+                                    <div className="text-[10px] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                        {t('biliLive.keywordsHint') || 'Comma-separated. A danmaku starting with one of these triggers a song request.'}
+                                    </div>
+                                </div>
+
+                                <div className={`rounded-xl border p-3 space-y-2 ${settingsCardClass}`}>
+                                    <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                        {t('biliLive.provider') || 'Music source'}
+                                    </div>
+                                    <CustomSelect
+                                        value={biliLiveConfigState.provider}
+                                        onChange={(value) => updateBiliLive({ provider: value as BiliLiveProvider })}
+                                        options={[
+                                            { value: 'netease', label: 'NetEase' },
+                                            { value: 'kugou', label: 'Kugou' },
+                                        ]}
+                                        isDaylight={isDaylight}
+                                        theme={theme}
+                                        ariaLabel="Bilibili music source"
+                                    />
+                                </div>
+
+                                <div className={`rounded-xl border p-3 space-y-3 ${settingsCardClass}`}>
+                                    <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>
+                                        {t('biliLive.playMode') || 'When a song is requested'}
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        {([
+                                            { value: 'queue', label: t('biliLive.playModeQueue') || 'Add to queue' },
+                                            { value: 'play', label: t('biliLive.playModePlay') || 'Play now' },
+                                        ] as Array<{ value: BiliLivePlayMode; label: string }>).map((option) => {
+                                            const selected = biliLiveConfigState.playMode === option.value;
+                                            return (
+                                                <button
+                                                    key={option.value}
+                                                    type="button"
+                                                    onClick={() => updateBiliLive({ playMode: option.value })}
+                                                    className="rounded-xl border px-3 py-3 text-sm transition-colors"
+                                                    style={{ ...getAccentOptionStyle(selected), color: 'var(--text-primary)' }}
+                                                >
+                                                    {option.label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
                             </div>
                         )}
                     </div>

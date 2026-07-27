@@ -62,6 +62,7 @@ import { usePlaybackUiEffects } from './hooks/usePlaybackUiEffects';
 import { useLibraryPlaybackController } from './hooks/useLibraryPlaybackController';
 import { useNavidromeScrobbleReporter } from './hooks/useNavidromeScrobbleReporter';
 import { usePlaybackQueueController } from './hooks/usePlaybackQueueController';
+import { useBiliLiveSongRequest } from './hooks/useBiliLiveSongRequest';
 import { usePlaybackTransportController } from './hooks/usePlaybackTransportController';
 import { useLocalLibraryCatalog } from './hooks/useLocalLibraryCatalog';
 import { usePlaybackVisualizerBridge } from './hooks/usePlaybackVisualizerBridge';
@@ -1446,6 +1447,16 @@ export default function App() {
         navigateToPlayer,
         pausePlayback,
         resumePlayback,
+    });
+
+    // Bilibili live 点歌 — connects the danmaku stream to Folia's playback.
+    // Runs only in the Electron desktop build; config lives in the settings UI.
+    useBiliLiveSongRequest({
+        isElectron: isElectronWindow,
+        addOnlineSongToQueue,
+        playSongNow: handleQueueAddAndPlay,
+        setStatusMessage: setStatusMsg,
+        t,
     });
 
     const {

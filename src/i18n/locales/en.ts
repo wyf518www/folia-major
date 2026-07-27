@@ -1,6 +1,30 @@
 
 
 export default {
+  "biliLive": {
+    "title": "Bilibili Live 点歌",
+    "enable": "Enable Bilibili live song requests",
+    "enableDesc": "Listen to a Bilibili live room and play requested songs in Folia. Viewers type a command like \"点歌 song name\" to request a song.",
+    "connectionStatus": "Connection",
+    "statusUnavailable": "Unavailable",
+    "lastRequest": "{{uname}} requested: {{keyword}}",
+    "lastRequestWithSong": "{{uname}} → {{title}}",
+    "roomId": "Room ID",
+    "roomIdHint": "The Bilibili live room id (short or real id).",
+    "sessdata": "SESSDATA (optional)",
+    "sessdataHint": "Optional. Improves connection reliability. Stored locally only.",
+    "keywords": "Command prefixes",
+    "keywordsHint": "Comma-separated. A danmaku starting with one of these triggers a request.",
+    "provider": "Music source",
+    "playMode": "When a song is requested",
+    "playModeQueue": "Add to queue",
+    "playModePlay": "Play now",
+    "searchFailed": "Failed to search \"{{keyword}}\": {{error}}",
+    "notFound": "No song found for \"{{keyword}}\" (requested by {{uname}})",
+    "playing": "Playing \"{{title}}\" (requested by {{uname}})",
+    "queued": "Added \"{{title}}\" to the queue (requested by {{uname}})",
+    "connectionError": "Bilibili connection error: {{error}}"
+  },
   "notifications": {
     "coverColorAdded": "Cover color added",
     "coverColorDefault": "Using default color",

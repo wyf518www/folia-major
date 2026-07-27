@@ -1,6 +1,30 @@
 
 
 export default {
+  "biliLive": {
+    "title": "B站直播点歌",
+    "enable": "启用 B站直播点歌",
+    "enableDesc": "监听一个 B站直播间，把点中的歌曲交给 Folia 播放。观众发送「点歌 歌名」即可点歌。",
+    "connectionStatus": "连接状态",
+    "statusUnavailable": "不可用",
+    "lastRequest": "{{uname}} 点歌：{{keyword}}",
+    "lastRequestWithSong": "{{uname}} → {{title}}",
+    "roomId": "直播间 ID",
+    "roomIdHint": "B站直播间号（短号或真实房间号均可）。",
+    "sessdata": "SESSDATA（可选）",
+    "sessdataHint": "可选，可提升连接稳定性。仅保存在本地。",
+    "keywords": "点歌指令",
+    "keywordsHint": "用英文逗号分隔。以这些前缀开头的弹幕会触发点歌。",
+    "provider": "音乐来源",
+    "playMode": "点歌后",
+    "playModeQueue": "加入播放队列",
+    "playModePlay": "立即播放",
+    "searchFailed": "搜索「{{keyword}}」失败：{{error}}",
+    "notFound": "没有找到「{{keyword}}」（来自 {{uname}}）",
+    "playing": "正在播放「{{title}}」（来自 {{uname}}）",
+    "queued": "已将「{{title}}」加入播放队列（来自 {{uname}}）",
+    "connectionError": "B站连接出错：{{error}}"
+  },
   "notifications": {
     "coverColorAdded": "添加封面色彩",
     "coverColorDefault": "使用默认色彩",
