@@ -1,0 +1,73 @@
+# .github/workflows/fork-windows-build.yml
+
+name: Build Bilibili Song Request Fork
+
+on:
+  push:
+    branches:
+      - feature/bilibili-live-song-request
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v6
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Build Electron installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run build:electron
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $artifacts = Get-ChildItem -Path release -File | Where-Object {
+            $_.Name -match '\.(exe|blockmap|yml)$' -and $_.Name -ne 'builder-debug.yml'
+          }
+          if (-not $artifacts) {
+            throw 'No packaged artifacts were found.'
+          }
+          $checksums = $artifacts | ForEach-Object {
+            "$(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $($_.Name)"
+          }
+          $checksums | Set-Content -LiteralPath release/SHA256SUMS.txt -Encoding utf8
+          $checksums | ForEach-Object { "- ``$_``" } | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: folia-bilibili-windows-${{ github.run_number }}
+          path: |
+            release/Folia-Setup-*.exe
+            release/Folia-Setup-*.exe.blockmap
+            release/latest.yml
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
