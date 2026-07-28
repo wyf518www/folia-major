@@ -15,7 +15,7 @@ const createSong = (id: number): SongResult => ({
 });
 
 describe('queue viewer model', () => {
-    it('starts the ordinary queue at the current song', () => {
+    it('shows only the current idle-playlist song when nobody has requested a song', () => {
         const previous = createSong(1);
         const current = createSong(2);
         const next = createSong(3);
@@ -26,9 +26,9 @@ describe('queue viewer model', () => {
             requesterFallback: '空闲歌单',
         });
 
-        expect(entries.map(entry => entry.song.id)).toEqual([2, 3]);
+        expect(entries.map(entry => entry.song.id)).toEqual([2]);
         expect(entries[0].isPlaying).toBe(true);
-        expect(entries.map(entry => entry.requester)).toEqual(['空闲歌单', '空闲歌单']);
+        expect(entries.map(entry => entry.requester)).toEqual(['空闲歌单']);
     });
 
     it('prefers Bilibili requests and orders them by playback position', () => {

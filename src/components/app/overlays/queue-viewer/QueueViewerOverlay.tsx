@@ -91,7 +91,9 @@ const QueueViewerOverlay: React.FC<QueueViewerOverlayProps> = ({
                         entries={entries}
                         palette={palette}
                         title={t('queueViewer.queueTitle')}
-                        countLabel={t('queueViewer.queueCount', { count: entries.length })}
+                        countLabel={effectiveRequestQueue.length > 0
+                            ? t('queueViewer.queueCount', { count: entries.length })
+                            : t('queueViewer.noRequests')}
                         emptyText={t('queueViewer.emptyQueue')}
                         playingBadge={t('queueViewer.playingBadge')}
                         maxHeight={`min(${effectiveLayout.queueListHeight}px, calc(100vh - max(7rem, 14vh)))`}

@@ -64,6 +64,7 @@ export default {
     "open": "显示点歌列表",
     "queueTitle": "点歌队列",
     "queueCount": "当前 {{count}} 首",
+    "noRequests": "当前没人点歌哟",
     "nowPlaying": "正在播放",
     "emptyQueue": "等待观众点歌",
     "noTrack": "暂无歌曲播放",

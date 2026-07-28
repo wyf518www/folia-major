@@ -64,6 +64,7 @@ export default {
     "open": "Show song request queue viewer",
     "queueTitle": "Song Requests",
     "queueCount": "{{count}} track(s) active",
+    "noRequests": "No song requests right now",
     "nowPlaying": "Now Playing",
     "emptyQueue": "Waiting for song requests",
     "noTrack": "Nothing is playing",

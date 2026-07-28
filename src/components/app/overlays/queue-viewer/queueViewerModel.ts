@@ -69,7 +69,7 @@ export const buildQueueViewerEntries = ({
 
     if (requestQueue.length === 0) {
         return remainingSongs
-            .slice(0, limit)
+            .slice(0, 1)
             .map(song => buildEntry(song, requesterFallback, getPlaybackSongKey(song) === currentSongKey));
     }
 
