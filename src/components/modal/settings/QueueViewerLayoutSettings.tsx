@@ -81,7 +81,7 @@ const QueueViewerLayoutSettings: React.FC<QueueViewerLayoutSettingsProps> = ({ c
                     />
                     <div className="grid grid-cols-2 gap-2">
                         {dimensionInput('queueListWidth', t('biliLive.widthPx'), 280, 900)}
-                        {dimensionInput('queueListHeight', t('biliLive.heightPx'), 220, 900)}
+                        {dimensionInput('queueListHeight', t('biliLive.maxHeightPx'), 220, 900)}
                     </div>
                 </div>
                 <div className="rounded-xl border border-white/10 p-3 space-y-3">

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SongResult } from '../../../src/types';
 import { createBiliLiveRequestQueueItem } from '../../../src/services/biliLive/biliLiveQueue';
 import { buildQueueViewerEntries, formatViewerTime } from '../../../src/components/app/overlays/queue-viewer/queueViewerModel';
+import { getQueueViewerAutoScrollDuration } from '../../../src/components/app/overlays/queue-viewer/useQueueViewerAutoScroll';
 
 // test/unit/queue-viewer/queueViewerModel.test.ts
 
@@ -53,5 +54,10 @@ describe('queue viewer model', () => {
     it('formats non-finite and normal playback time safely', () => {
         expect(formatViewerTime(Number.NaN)).toBe('0:00');
         expect(formatViewerTime(125.9)).toBe('2:05');
+    });
+
+    it('keeps automatic queue scrolling readable at short and long distances', () => {
+        expect(getQueueViewerAutoScrollDuration(90)).toBe(10);
+        expect(getQueueViewerAutoScrollDuration(360)).toBe(20);
     });
 });

@@ -85,7 +85,6 @@ const QueueViewerOverlay: React.FC<QueueViewerOverlayProps> = ({
                     className="absolute left-4 top-[max(5.5rem,11vh)] sm:left-6"
                     style={{
                         width: `min(${effectiveLayout.queueListWidth}px, calc(100vw - 2rem))`,
-                        height: `min(${effectiveLayout.queueListHeight}px, calc(100vh - max(7rem, 14vh)))`,
                     }}
                 >
                     <QueueViewerList
@@ -95,6 +94,7 @@ const QueueViewerOverlay: React.FC<QueueViewerOverlayProps> = ({
                         countLabel={t('queueViewer.queueCount', { count: entries.length })}
                         emptyText={t('queueViewer.emptyQueue')}
                         playingBadge={t('queueViewer.playingBadge')}
+                        maxHeight={`min(${effectiveLayout.queueListHeight}px, calc(100vh - max(7rem, 14vh)))`}
                     />
                 </div>
             )}
