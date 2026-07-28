@@ -40,10 +40,15 @@ jobs:
       - name: Run unit tests
         run: npm run test:unit
 
-      - name: Build Electron installer
+      - name: Build web app for Electron
+        env:
+          ELECTRON: 'true'
+        run: npm run build
+
+      - name: Package Electron app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: npm run build:electron
+        run: npx electron-builder --publish never
 
       - name: Generate SHA-256 checksums
         shell: pwsh
