@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PlayerState } from '../../src/types';
+import { PlayerState, type SongResult } from '../../src/types';
 import {
+    buildObsBrowserSourceQueueViewer,
     buildLegacyObsBrowserSourceBackgroundConfig,
     downsampleObsSpectrum,
     resolveObsBrowserSourceClockTime,
@@ -10,6 +11,40 @@ import {
 } from '../../src/utils/obsBrowserSource';
 
 describe('obsBrowserSource utilities', () => {
+    it('publishes the playback queue and unmasked requester metadata for the OBS viewer', () => {
+        const song: SongResult = {
+            id: 42,
+            name: 'Wellerman',
+            artists: [{ id: 1, name: 'Nathan Evans' }],
+            album: { id: 2, name: 'Wellerman' },
+            durationMs: 160_000,
+        };
+        const queueViewer = buildObsBrowserSourceQueueViewer(song, [song], [{
+            songKey: 'netease:42',
+            song,
+            uname: '完整用户名',
+            ts: 1,
+        }], {
+            showQueueList: true,
+            queueListWidth: 500,
+            queueListHeight: 600,
+            showNowPlayingCard: false,
+            nowPlayingCardWidth: 700,
+            nowPlayingCardHeight: 180,
+        });
+
+        expect(queueViewer.currentSong).toBe(song);
+        expect(queueViewer.playQueue).toEqual([song]);
+        expect(queueViewer.requestQueue[0]).toMatchObject({
+            songKey: 'netease:42',
+            uname: '完整用户名',
+        });
+        expect(queueViewer.layoutConfig).toMatchObject({
+            queueListWidth: 500,
+            showNowPlayingCard: false,
+        });
+    });
+
     it('keeps the pre-registry OBS background protocol in sync with nested config', () => {
         const customImage = {
             id: 'background',

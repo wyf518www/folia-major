@@ -14,17 +14,32 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PlayerState, type SongResult, type StatusMessage } from '../types';
-import { getOnlineMusicProvider } from '../services/onlineMusic/providerRegistry';
+import { omni } from '../services/onlineMusic/omni';
 import { isSongUnavailable } from '../services/onlineMusic/songAvailability';
+import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
 import {
-    extractSongKeyword,
     getBiliLiveConfig,
+    getEnabledBiliLiveProviders,
+    getBiliLiveStatusSnapshot,
+    parseBiliLiveDanmuCommand,
     setBiliLiveStatus,
     subscribeBiliLiveConfig,
     type BiliLiveConfig,
     type BiliLiveLastRequest,
+    type BiliLiveRequestQueueItem,
     type BiliLiveStatus,
 } from '../services/biliLive/biliLiveConfig';
+import {
+    canBiliLiveRequesterRequest,
+    canSkipBiliLiveSong,
+    createBiliLiveRequestQueueItem,
+    findLatestCancellableBiliLiveRequest,
+    getBiliLiveRequestRejection,
+    getBiliLiveCooldownRemaining,
+    isBiliLiveSongAlreadyActive,
+    reconcileBiliLiveRequestQueue,
+    shouldPlayBiliLiveRequestNow,
+} from '../services/biliLive/biliLiveQueue';
 
 // src/hooks/useBiliLiveSongRequest.ts
 
@@ -32,12 +47,26 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 type UseBiliLiveSongRequestParams = {
     isElectron: boolean;
-    addOnlineSongToQueue: (song: SongResult) => void;
-    playSongNow: (song: SongResult) => void;
+    applyBiliLiveRequestSongs: (requestSongs: SongResult[], playNowSong?: SongResult) => boolean;
+    removeBiliLiveSongsFromQueue: (songs: SongResult[]) => void;
+    skipBiliLiveCurrentSong: () => void;
     setStatusMessage: (message: StatusMessage | null) => void;
     t: Translate;
     currentSong: SongResult | null;
+    playQueue: SongResult[];
     playerState: PlayerState;
+};
+
+type BiliLiveDanmu = {
+    text: string;
+    uname: string;
+    uid: number;
+    isAdmin: boolean;
+    isAnchor: boolean;
+    guardLevel: number;
+    medalName: string;
+    medalLevel: number;
+    ts: number;
 };
 
 type UseBiliLiveSongRequestResult = {
@@ -48,11 +77,13 @@ type UseBiliLiveSongRequestResult = {
 
 export const useBiliLiveSongRequest = ({
     isElectron,
-    addOnlineSongToQueue,
-    playSongNow,
+    applyBiliLiveRequestSongs,
+    removeBiliLiveSongsFromQueue,
+    skipBiliLiveCurrentSong,
     setStatusMessage,
     t,
     currentSong,
+    playQueue,
     playerState,
 }: UseBiliLiveSongRequestParams): UseBiliLiveSongRequestResult => {
     const [config, setConfig] = useState<BiliLiveConfig>(() => getBiliLiveConfig());
@@ -62,17 +93,26 @@ export const useBiliLiveSongRequest = ({
 
     // Latest callbacks + search config, read inside the danmaku handler without
     // re-subscribing / restarting the connection.
-    const addOnlineSongToQueueRef = useRef(addOnlineSongToQueue);
-    const playSongNowRef = useRef(playSongNow);
+    const applyBiliLiveRequestSongsRef = useRef(applyBiliLiveRequestSongs);
+    const removeBiliLiveSongsFromQueueRef = useRef(removeBiliLiveSongsFromQueue);
+    const skipBiliLiveCurrentSongRef = useRef(skipBiliLiveCurrentSong);
     const setStatusMessageRef = useRef(setStatusMessage);
     const searchConfigRef = useRef<BiliLiveConfig>(config);
     const currentSongRef = useRef<SongResult | null>(currentSong);
     const playerStateRef = useRef<PlayerState>(playerState);
     const dedupeRef = useRef<Map<string, number>>(new Map());
     const inFlightRef = useRef<Set<string>>(new Set());
+    const requestQueueRef = useRef<BiliLiveRequestQueueItem[]>(getBiliLiveStatusSnapshot().requestQueue);
+    const requestOwnersBySongKeyRef = useRef<Map<string, BiliLiveRequestQueueItem>>(new Map(
+        requestQueueRef.current.map(item => [item.songKey, item]),
+    ));
+    const pendingRequestTotalRef = useRef(0);
+    const pendingRequestersRef = useRef<Map<string, number>>(new Map());
+    const lastAcceptedRequestAtRef = useRef<Map<string, number>>(new Map());
 
-    addOnlineSongToQueueRef.current = addOnlineSongToQueue;
-    playSongNowRef.current = playSongNow;
+    applyBiliLiveRequestSongsRef.current = applyBiliLiveRequestSongs;
+    removeBiliLiveSongsFromQueueRef.current = removeBiliLiveSongsFromQueue;
+    skipBiliLiveCurrentSongRef.current = skipBiliLiveCurrentSong;
     setStatusMessageRef.current = setStatusMessage;
     searchConfigRef.current = config;
     currentSongRef.current = currentSong;
@@ -81,12 +121,39 @@ export const useBiliLiveSongRequest = ({
     // Subscribe to config changes from the settings UI.
     useEffect(() => subscribeBiliLiveConfig(setConfig), []);
 
+    const commitRequestQueue = useCallback((requestQueue: BiliLiveRequestQueueItem[]) => {
+        requestQueueRef.current = requestQueue;
+        setBiliLiveStatus({ requestQueue });
+    }, []);
+
+    useEffect(() => {
+        const nextQueue = reconcileBiliLiveRequestQueue(requestQueueRef.current, currentSong, playQueue);
+        const unchanged = nextQueue.length === requestQueueRef.current.length
+            && nextQueue.every((item, index) => (
+                item.id === requestQueueRef.current[index]?.id
+                && item.status === requestQueueRef.current[index]?.status
+            ));
+        if (!unchanged) {
+            const nextIds = new Set(nextQueue.map(item => item.id));
+            const completedSongs = requestQueueRef.current
+                .filter(item => !nextIds.has(item.id))
+                .map(item => item.song);
+            const currentSongKey = currentSong ? getPlaybackSongKey(currentSong) : null;
+            requestQueueRef.current
+                .filter(item => !nextIds.has(item.id) && item.songKey !== currentSongKey)
+                .forEach(item => requestOwnersBySongKeyRef.current.delete(item.songKey));
+            commitRequestQueue(nextQueue);
+            removeBiliLiveSongsFromQueueRef.current(completedSongs);
+        }
+    }, [commitRequestQueue, currentSong, playQueue]);
+
     const flashStatus = useCallback((message: StatusMessage | null) => {
         setStatusMessageRef.current(message);
     }, []);
 
-    const resolveSongRequest = useCallback(async (keyword: string, uname: string) => {
+    const resolveSongRequest = useCallback(async (keyword: string, danmu: BiliLiveDanmu) => {
         const cfg = searchConfigRef.current;
+        const uname = danmu.uname || 'Bilibili';
         const commitLastRequest = (lr: BiliLiveLastRequest) => {
             setLastRequest(lr);
             setBiliLiveStatus({ lastRequest: lr });
@@ -94,17 +161,32 @@ export const useBiliLiveSongRequest = ({
 
         commitLastRequest({ uname, keyword, status: 'searching', ts: Date.now() });
         // eslint-disable-next-line no-console
-        console.log('[BiliLiveHook] request', { uname, keyword, provider: cfg.provider });
+        const providers = getEnabledBiliLiveProviders(cfg);
+        console.log('[BiliLiveHook] request', { uname, keyword, providers });
 
         let items: SongResult[] = [];
-        try {
-            const provider = getOnlineMusicProvider(cfg.provider);
-            // Search a few extra so we can skip results that are unavailable
-            // (VIP / no-copyright) when not logged in.
-            const page = await provider?.search?.searchSongs(keyword, Math.max(cfg.limit, 5), 0);
-            items = page?.items ?? [];
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+        const searchErrors: string[] = [];
+        let successfulSearch = false;
+        let selectedProvider: string | undefined;
+        for (const provider of providers) {
+            try {
+                // Search in priority order and stop at the first source with results.
+                const page = await omni.searchProviderSongs(provider, keyword, {
+                    limit: Math.max(cfg.limit, 5),
+                    offset: 0,
+                });
+                successfulSearch = true;
+                if (page.items.length > 0) {
+                    items = page.items;
+                    selectedProvider = provider;
+                    break;
+                }
+            } catch (error) {
+                searchErrors.push(`${provider}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }
+        if (providers.length === 0 || (!successfulSearch && searchErrors.length > 0)) {
+            const message = providers.length === 0 ? 'No song request source is enabled.' : searchErrors.join('; ');
             // eslint-disable-next-line no-console
             console.warn('[BiliLiveHook] search failed', message);
             commitLastRequest({ uname, keyword, status: 'error', ts: Date.now() });
@@ -121,40 +203,161 @@ export const useBiliLiveSongRequest = ({
             return;
         }
 
+        if (isBiliLiveSongAlreadyActive(requestQueueRef.current, currentSongRef.current, song)) {
+            commitLastRequest({ uname, keyword, title: song.name, status: 'error', ts: Date.now() });
+            flashStatus({ type: 'info', text: t('biliLive.queueAddFailed', { title: song.name, uname }) });
+            return;
+        }
+
         // "Play now" mode plays immediately. "Queue" mode still plays immediately
         // when nothing is currently playing — otherwise a request would sit
         // silently in the queue while the player is idle.
         const isIdle = !currentSongRef.current || playerStateRef.current === PlayerState.IDLE;
-        const wantPlayNow = cfg.playMode === 'play' || isIdle;
+        const currentSongKey = currentSongRef.current ? getPlaybackSongKey(currentSongRef.current) : null;
+        const currentViewerRequest = currentSongKey
+            ? requestQueueRef.current.some(item => item.songKey === currentSongKey)
+                || requestOwnersBySongKeyRef.current.has(currentSongKey)
+            : false;
+        const wantPlayNow = shouldPlayBiliLiveRequestNow({
+            playMode: cfg.playMode,
+            hasCurrentSong: Boolean(currentSongRef.current),
+            playerIdle: isIdle,
+            skipIdlePlaylist: cfg.skipIdlePlaylist,
+            currentSongIsViewerRequest: currentViewerRequest,
+            activeRequestCount: requestQueueRef.current.length,
+        });
+        const shouldSkipIdlePlaylist = wantPlayNow
+            && cfg.skipIdlePlaylist
+            && Boolean(currentSongRef.current)
+            && !isIdle
+            && !currentViewerRequest;
         // eslint-disable-next-line no-console
-        console.log('[BiliLiveHook] picked', song.name, { playNow: wantPlayNow, idle: isIdle });
+        console.log('[BiliLiveHook] picked', song.name, { provider: selectedProvider, playNow: wantPlayNow, idle: isIdle, skipIdlePlaylist: shouldSkipIdlePlaylist });
+
+        const requestItem = createBiliLiveRequestQueueItem({
+            song,
+            uname,
+            requesterUid: danmu.uid || undefined,
+            keyword,
+            status: wantPlayNow ? 'playing' : 'queued',
+        });
+
+        const requestQueueBeforeAdd = requestQueueRef.current;
+        const nextRequestQueue = [...requestQueueBeforeAdd, requestItem];
+        if (!applyBiliLiveRequestSongsRef.current(
+            nextRequestQueue.map(item => item.song),
+            wantPlayNow ? song : undefined,
+        )) {
+            commitLastRequest({ uname, keyword, title: song.name, status: 'error', ts: Date.now() });
+            flashStatus({ type: 'info', text: t('biliLive.queueAddFailed', { title: song.name, uname }) });
+            return;
+        }
+        commitRequestQueue(nextRequestQueue);
+        requestOwnersBySongKeyRef.current.set(requestItem.songKey, requestItem);
 
         if (wantPlayNow) {
-            playSongNowRef.current(song);
             commitLastRequest({ uname, keyword, title: song.name, status: 'played', ts: Date.now() });
             flashStatus({ type: 'success', text: t('biliLive.playing', { title: song.name, uname }) });
         } else {
-            addOnlineSongToQueueRef.current(song);
             commitLastRequest({ uname, keyword, title: song.name, status: 'queued', ts: Date.now() });
             flashStatus({ type: 'success', text: t('biliLive.queued', { title: song.name, uname }) });
         }
-    }, [flashStatus, t]);
+    }, [commitRequestQueue, flashStatus, t]);
 
-    const handleDanmu = useCallback((danmu: { text: string; uname: string; ts: number }) => {
+    const handleDanmu = useCallback((danmu: BiliLiveDanmu) => {
         const cfg = searchConfigRef.current;
-        const keyword = extractSongKeyword(danmu.text, cfg.keywords);
+        const command = parseBiliLiveDanmuCommand(danmu.text, cfg.keywords);
         // Record every received danmaku (matched or not) so the settings panel
         // can show whether chat is flowing and whether the command matched.
-        setBiliLiveStatus({ lastDanmu: { text: danmu.text, uname: danmu.uname, matched: Boolean(keyword), ts: danmu.ts } });
-        if (!keyword) {
+        setBiliLiveStatus({ lastDanmu: { text: danmu.text, uname: danmu.uname, matched: Boolean(command), ts: danmu.ts } });
+        if (!command) {
             return;
         }
+        const uname = danmu.uname || 'Bilibili';
+        const requester = { uid: danmu.uid || undefined, uname };
+
+        if (command.type === 'cancel') {
+            const request = findLatestCancellableBiliLiveRequest(requestQueueRef.current, requester);
+            if (!request) {
+                flashStatus({ type: 'info', text: t('biliLive.cancelNotFound', { uname }) });
+                return;
+            }
+            removeBiliLiveSongsFromQueueRef.current([request.song]);
+            requestOwnersBySongKeyRef.current.delete(request.songKey);
+            commitRequestQueue(requestQueueRef.current.filter(item => item.id !== request.id));
+            dedupeRef.current.delete(request.keyword);
+            flashStatus({ type: 'success', text: t('biliLive.cancelled', { title: request.song.name, uname }) });
+            return;
+        }
+
+        if (command.type === 'skip') {
+            if (!currentSongRef.current) {
+                flashStatus({ type: 'info', text: t('biliLive.skipNoSong') });
+                return;
+            }
+            const currentSongKey = getPlaybackSongKey(currentSongRef.current);
+            const currentRequest = requestQueueRef.current.find(item => item.songKey === currentSongKey)
+                ?? requestOwnersBySongKeyRef.current.get(currentSongKey)
+                ?? null;
+            const canSkip = canSkipBiliLiveSong({
+                currentRequest,
+                requester,
+                isAdmin: danmu.isAdmin,
+                isAnchor: danmu.isAnchor,
+            });
+            // eslint-disable-next-line no-console
+            console.log('[BiliLiveHook] skip decision', {
+                uid: danmu.uid,
+                uname,
+                currentSongKey,
+                ownerUid: currentRequest?.requesterUid,
+                ownerName: currentRequest?.uname,
+                isAdmin: danmu.isAdmin,
+                isAnchor: danmu.isAnchor,
+                allowed: canSkip,
+            });
+            if (!canSkip) {
+                flashStatus({ type: 'info', text: t('biliLive.skipDenied', { uname }) });
+                return;
+            }
+            if (currentRequest) {
+                commitRequestQueue(requestQueueRef.current.filter(item => item.id !== currentRequest.id));
+                requestOwnersBySongKeyRef.current.delete(currentRequest.songKey);
+            }
+            skipBiliLiveCurrentSongRef.current();
+            flashStatus({ type: 'success', text: t('biliLive.skipped', { uname }) });
+            return;
+        }
+
+        const keyword = command.keyword;
         // eslint-disable-next-line no-console
         console.log('[BiliLiveHook] matched command', { text: danmu.text, uname: danmu.uname, keyword });
 
         // Debounce: ignore the exact same keyword repeated within the window,
         // and skip while an identical request is already in flight.
         const now = Date.now();
+        if (!canBiliLiveRequesterRequest(danmu, cfg)) {
+            const deniedRequest: BiliLiveLastRequest = { uname, keyword, status: 'permissionDenied', ts: now };
+            setLastRequest(deniedRequest);
+            setBiliLiveStatus({ lastRequest: deniedRequest });
+            flashStatus({ type: 'info', text: t('biliLive.permissionDenied', { uname }) });
+            return;
+        }
+
+        const requesterKey = danmu.uid ? `uid:${danmu.uid}` : `name:${uname}`;
+        const cooldownRemaining = getBiliLiveCooldownRemaining(
+            lastAcceptedRequestAtRef.current.get(requesterKey),
+            now,
+            cfg.cooldownSeconds,
+        );
+        if (cooldownRemaining > 0) {
+            const cooldownRequest: BiliLiveLastRequest = { uname, keyword, status: 'cooldown', ts: now };
+            setLastRequest(cooldownRequest);
+            setBiliLiveStatus({ lastRequest: cooldownRequest });
+            flashStatus({ type: 'info', text: t('biliLive.cooldown', { uname, seconds: cooldownRemaining }) });
+            return;
+        }
+
         const lastSeen = dedupeRef.current.get(keyword) ?? 0;
         if (now - lastSeen < cfg.dedupeWindowMs) {
             return;
@@ -163,12 +366,40 @@ export const useBiliLiveSongRequest = ({
             return;
         }
 
+        const pendingForUser = pendingRequestersRef.current.get(requesterKey) ?? 0;
+        const rejection = getBiliLiveRequestRejection(
+            requestQueueRef.current,
+            uname,
+            pendingRequestTotalRef.current,
+            pendingForUser,
+            danmu.uid || undefined,
+            cfg.maxQueueSize,
+            cfg.maxRequestsPerUser,
+        );
+        if (rejection) {
+            const lastRequest: BiliLiveLastRequest = { uname, keyword, status: rejection, ts: now };
+            setLastRequest(lastRequest);
+            setBiliLiveStatus({ lastRequest });
+            flashStatus({ type: 'info', text: t(`biliLive.${rejection}`, { uname }) });
+            return;
+        }
+
         dedupeRef.current.set(keyword, now);
+        lastAcceptedRequestAtRef.current.set(requesterKey, now);
         inFlightRef.current.add(keyword);
-        void resolveSongRequest(keyword, danmu.uname).finally(() => {
+        pendingRequestTotalRef.current += 1;
+        pendingRequestersRef.current.set(requesterKey, pendingForUser + 1);
+        void resolveSongRequest(keyword, danmu).finally(() => {
             inFlightRef.current.delete(keyword);
+            pendingRequestTotalRef.current = Math.max(0, pendingRequestTotalRef.current - 1);
+            const nextPendingForUser = (pendingRequestersRef.current.get(requesterKey) ?? 1) - 1;
+            if (nextPendingForUser > 0) {
+                pendingRequestersRef.current.set(requesterKey, nextPendingForUser);
+            } else {
+                pendingRequestersRef.current.delete(requesterKey);
+            }
         });
-    }, [resolveSongRequest]);
+    }, [flashStatus, resolveSongRequest, t]);
 
     // Receive parsed danmaku + connection status from the main process.
     useEffect(() => {
@@ -221,7 +452,9 @@ export const useBiliLiveSongRequest = ({
         if (!config.enabled || !config.roomId.trim()) {
             setStatus('idle');
             setDetail(undefined);
-            setBiliLiveStatus({ status: 'idle', detail: undefined, lastRequest: null });
+            requestQueueRef.current = [];
+            requestOwnersBySongKeyRef.current.clear();
+            setBiliLiveStatus({ status: 'idle', detail: undefined, lastRequest: null, requestQueue: [] });
             void electronApi.biliLiveStop();
             return;
         }

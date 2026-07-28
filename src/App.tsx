@@ -63,6 +63,7 @@ import { useLibraryPlaybackController } from './hooks/useLibraryPlaybackControll
 import { useNavidromeScrobbleReporter } from './hooks/useNavidromeScrobbleReporter';
 import { usePlaybackQueueController } from './hooks/usePlaybackQueueController';
 import { useBiliLiveSongRequest } from './hooks/useBiliLiveSongRequest';
+import { getBiliLiveConfig, setBiliLiveConfig } from './services/biliLive/biliLiveConfig';
 import { usePlaybackTransportController } from './hooks/usePlaybackTransportController';
 import { useLocalLibraryCatalog } from './hooks/useLocalLibraryCatalog';
 import { usePlaybackVisualizerBridge } from './hooks/usePlaybackVisualizerBridge';
@@ -132,6 +133,14 @@ export default function App() {
         return saved === 'true';
     });
     const [isDevDebugOverlayVisible, setIsDevDebugOverlayVisible] = useState(false);
+    const [isQueueViewerVisible, setIsQueueViewerVisible] = useState(true);
+    const closeQueueViewer = useCallback(() => setIsQueueViewerVisible(false), []);
+    const openQueueViewer = useCallback(() => setIsQueueViewerVisible(true), []);
+    const toggleQueueViewer = useCallback(() => setIsQueueViewerVisible(visible => !visible), []);
+    const toggleBiliLiveSkipIdlePlaylist = useCallback(() => {
+        const config = getBiliLiveConfig();
+        setBiliLiveConfig({ skipIdlePlaylist: !config.skipIdlePlaylist });
+    }, []);
     const [navidromeEnabled, setNavidromeEnabledState] = useState(() => isNavidromeEnabled());
     const [starredNavidromeSongIds, setStarredNavidromeSongIds] = useState<Set<string>>(new Set());
     const {
@@ -1217,6 +1226,9 @@ export default function App() {
         clearPendingUnavailableSkip,
         addOnlineSongToQueue,
         addOnlineSongsToQueue,
+        applyBiliLiveRequestSongs,
+        removeBiliLiveSongsFromQueue,
+        skipBiliLiveCurrentSong,
         playSong,
         playOnlineQueueFromStart,
         handleQueueAddAndPlay,
@@ -1453,11 +1465,13 @@ export default function App() {
     // Runs only in the Electron desktop build; config lives in the settings UI.
     useBiliLiveSongRequest({
         isElectron: isElectronWindow,
-        addOnlineSongToQueue,
-        playSongNow: handleQueueAddAndPlay,
+        applyBiliLiveRequestSongs,
+        removeBiliLiveSongsFromQueue,
+        skipBiliLiveCurrentSong,
         setStatusMessage: setStatusMsg,
         t,
         currentSong,
+        playQueue,
         playerState,
     });
 
@@ -1795,6 +1809,7 @@ export default function App() {
         activePlaybackContext,
         stageSource,
         currentSong,
+        playQueue,
         lyrics,
         coverUrl,
         currentTime,
@@ -1899,6 +1914,8 @@ export default function App() {
         handleNextTrack,
         handlePrevTrack,
         shuffleQueue,
+        toggleQueueViewer,
+        toggleBiliLiveSkipIdlePlaylist,
         playQueue,
         playSong,
         canGenerateAITheme,
@@ -1979,6 +1996,8 @@ export default function App() {
         shuffleQueue,
         submitSearch,
         t,
+        toggleQueueViewer,
+        toggleBiliLiveSkipIdlePlaylist,
         toggleBrowserFullscreen,
         toggleRemoteControlWindow,
         toggleMainWindowAlwaysOnTop,
@@ -2726,10 +2745,16 @@ export default function App() {
         onSeekMainAudio: seekMainAudio,
         onStagePlayerSeek: publishStagePlayerPlaybackUpdate,
         noTrackText: t('ui.noTrack'),
+        isQueueViewerVisible,
+        playQueue,
+        closeQueueViewer,
+        openQueueViewer,
     }), [
         activePlaybackContext,
         audioSrc,
         canToggleCurrentPlayback,
+        closeQueueViewer,
+        openQueueViewer,
         closeSearchView,
         currentSong,
         currentTime,
@@ -2749,9 +2774,11 @@ export default function App() {
         isNowPlayingControlDisabled,
         isSearchOpen,
         isPlayerChromeHidden,
+        isQueueViewerVisible,
         lyrics,
         navigateToPlayer,
         playerState,
+        playQueue,
         publishStagePlayerPlaybackUpdate,
         seekMainAudio,
         setPlayerState,

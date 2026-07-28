@@ -27,6 +27,7 @@ import type { LocalLibraryDisplayCatalog } from '../services/playbackAdapters';
 import type { SearchReturnView, SearchSource } from '../stores/useSearchNavigationStore';
 import { dispatchSearchTrackAction } from '../components/app/search/searchTrackActions';
 import { getProviderSongMetadata } from '../services/onlineMusic/songMetadata';
+import { buildBiliLivePlaybackQueue } from '../services/biliLive/biliLiveQueue';
 
 // src/hooks/usePlaybackQueueController.ts
 
@@ -200,7 +201,7 @@ export function usePlaybackQueueController({
 }: UsePlaybackQueueControllerParams) {
     const [pendingUnavailableReplacement, setPendingUnavailableReplacement] = useState<UnavailableReplacementRequest | null>(null);
 
-    const appendOnlineSongsToMainQueue = useCallback((songs: SongResult[], options?: { suppressToast?: boolean }) => {
+    const appendOnlineSongsToMainQueue = useCallback((songs: SongResult[], options?: { suppressToast?: boolean; behavior?: QueueAddBehavior }) => {
         if (songs.length === 0) {
             return { changed: false, deduplicated: false, affectedCount: 0, baseQueue: [], affectedSongs: [], addBehavior: queueAddBehavior };
         }
@@ -210,11 +211,12 @@ export function usePlaybackQueueController({
         const existingQueue = mainSnapshot?.playQueue ?? (activePlaybackContext === 'main' ? playQueue : []);
         const baseQueue = existingQueue.length > 0 ? existingQueue : (queueAnchorSong ? [queueAnchorSong] : []);
         const queueableSongs = songs.filter(song => !isSongUnavailable(song));
+        const addBehavior = options?.behavior ?? queueAddBehavior;
         const { nextQueue, affectedSongs, changed } = applyQueueAddBehavior({
             queue: baseQueue,
             songs: queueableSongs,
             currentSong: queueAnchorSong,
-            behavior: queueAddBehavior,
+            behavior: addBehavior,
         });
 
         if (activePlaybackContext === 'stage') {
@@ -241,7 +243,7 @@ export function usePlaybackQueueController({
         }
 
         if (changed && affectedSongs.length > 0 && !options?.suppressToast) {
-            if (queueAddBehavior === 'next') {
+            if (addBehavior === 'next') {
                 setStatusMsg({ type: 'success', text: t('status.added_to_next_play'), nonce: Date.now(), durationMs: 1200 });
             } else {
                 setStatusMsg({ type: 'success', text: t('status.added_to_play_queue'), nonce: Date.now(), durationMs: 1200 });
@@ -256,7 +258,7 @@ export function usePlaybackQueueController({
             baseQueue,
             queue: nextQueue,
             affectedSongs,
-            addBehavior: queueAddBehavior,
+            addBehavior,
         };
     }, [activePlaybackContext, currentSong, mainPlaybackSnapshotRef, persistLastPlaybackCache, playQueue, queueAddBehavior, setPlayQueue, setStatusMsg, t]);
 
@@ -730,6 +732,50 @@ export function usePlaybackQueueController({
 
         void playSong(song, nextQueue, false);
     }, [playQueue, playSong]);
+
+    const applyBiliLiveRequestSongs = useCallback((requestSongs: SongResult[], playNowSong?: SongResult): boolean => {
+        if (requestSongs.some(isSongUnavailable) || (playNowSong && isSongUnavailable(playNowSong))) {
+            return false;
+        }
+
+        const nextQueue = buildBiliLivePlaybackQueue(playQueue, currentSong, requestSongs, playNowSong);
+        if (playNowSong) {
+            void playSong(playNowSong, nextQueue, false, { shouldNavigateToPlayer: false });
+        } else {
+            setPlayQueue(nextQueue);
+            void persistLastPlaybackCache(currentSong, nextQueue);
+        }
+        return true;
+    }, [currentSong, persistLastPlaybackCache, playQueue, playSong, setPlayQueue]);
+
+    const removeBiliLiveSongsFromQueue = useCallback((songs: SongResult[]): void => {
+        if (songs.length === 0) return;
+        const currentSongKey = currentSong ? getPlaybackSongKey(currentSong) : null;
+        const removeKeys = new Set(songs.map(getPlaybackSongKey));
+        if (currentSongKey) removeKeys.delete(currentSongKey);
+        const nextQueue = playQueue.filter(song => !removeKeys.has(getPlaybackSongKey(song)));
+        if (nextQueue.length === playQueue.length) return;
+        setPlayQueue(nextQueue);
+        void persistLastPlaybackCache(currentSong, nextQueue);
+    }, [currentSong, persistLastPlaybackCache, playQueue, setPlayQueue]);
+
+    const skipBiliLiveCurrentSong = useCallback((): void => {
+        if (!currentSong || playQueue.length === 0) return;
+        const currentSongKey = getPlaybackSongKey(currentSong);
+        const currentIndex = playQueue.findIndex(song => getPlaybackSongKey(song) === currentSongKey);
+        const nextSong = currentIndex >= 0 ? playQueue[currentIndex + 1] : playQueue[0];
+        const nextQueue = playQueue.filter(song => getPlaybackSongKey(song) !== currentSongKey);
+
+        if (nextSong) {
+            void playSong(nextSong, nextQueue, false, { shouldNavigateToPlayer: false });
+            return;
+        }
+
+        audioRef.current?.pause();
+        setPlayQueue(nextQueue);
+        setPlayerState(PlayerState.IDLE);
+        void persistLastPlaybackCache(currentSong, nextQueue);
+    }, [audioRef, currentSong, persistLastPlaybackCache, playQueue, playSong, setPlayQueue, setPlayerState]);
 
     const handleSearchOverlaySubmit = useCallback(async (requestedSource?: SearchSource) => {
         const trimmedQuery = searchQuery.trim();
@@ -1237,6 +1283,9 @@ export function usePlaybackQueueController({
         clearPendingUnavailableSkip,
         addOnlineSongToQueue,
         addOnlineSongsToQueue,
+        applyBiliLiveRequestSongs,
+        removeBiliLiveSongsFromQueue,
+        skipBiliLiveCurrentSong,
         playSong,
         playOnlineQueueFromStart,
         handleQueueAddAndPlay,

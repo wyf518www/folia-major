@@ -12,6 +12,7 @@ import { resolveWebObsTarget } from '../../../utils/webObsTarget';
 import { ObsCopyUrlButton } from '../../shared/ObsCopyUrlButton';
 import { hasCustomObsFont } from '../../../utils/visualSettingsConfig';
 import { useSettingsUiStore } from '../../../stores/useSettingsUiStore';
+import BiliLiveSongRequestSettings from './BiliLiveSongRequestSettings';
 import {
     getBiliLiveConfig,
     getBiliLiveStatusSnapshot,
@@ -19,7 +20,6 @@ import {
     subscribeBiliLiveStatus,
     type BiliLiveConfig,
     type BiliLivePlayMode,
-    type BiliLiveProvider,
     type BiliLiveStatusSnapshot,
 } from '../../../services/biliLive/biliLiveConfig';
 
@@ -760,39 +760,12 @@ const IntegrationSettingsSubview: React.FC<IntegrationSettingsSubviewProps> = ({
                                     </div>
                                 </div>
 
-                                <div className={`rounded-xl border p-3 space-y-2 ${settingsCardClass}`}>
-                                    <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>
-                                        {t('biliLive.keywords') || 'Command prefixes'}
-                                    </div>
-                                    <input
-                                        type="text"
-                                        value={biliLiveConfigState.keywords}
-                                        onChange={(e) => updateBiliLive({ keywords: e.target.value })}
-                                        placeholder="点歌,song,点一首"
-                                        className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-sm focus:outline-none focus:border-white/30 transition-colors"
-                                        style={{ color: 'var(--text-primary)' }}
-                                    />
-                                    <div className="text-[10px] opacity-40" style={{ color: 'var(--text-secondary)' }}>
-                                        {t('biliLive.keywordsHint') || 'Comma-separated. A danmaku starting with one of these triggers a song request.'}
-                                    </div>
-                                </div>
-
-                                <div className={`rounded-xl border p-3 space-y-2 ${settingsCardClass}`}>
-                                    <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>
-                                        {t('biliLive.provider') || 'Music source'}
-                                    </div>
-                                    <CustomSelect
-                                        value={biliLiveConfigState.provider}
-                                        onChange={(value) => updateBiliLive({ provider: value as BiliLiveProvider })}
-                                        options={[
-                                            { value: 'netease', label: 'NetEase' },
-                                            { value: 'kugou', label: 'Kugou' },
-                                        ]}
-                                        isDaylight={isDaylight}
-                                        theme={theme}
-                                        ariaLabel="Bilibili music source"
-                                    />
-                                </div>
+                                <BiliLiveSongRequestSettings
+                                    config={biliLiveConfigState}
+                                    onChange={updateBiliLive}
+                                    settingsCardClass={settingsCardClass}
+                                    theme={theme}
+                                />
 
                                 <div className={`rounded-xl border p-3 space-y-3 ${settingsCardClass}`}>
                                     <div className="text-[10px] uppercase tracking-[0.16em] opacity-40" style={{ color: 'var(--text-secondary)' }}>

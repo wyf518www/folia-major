@@ -26,6 +26,8 @@ const createContext = (overrides: Partial<CommandPaletteContext> = {}): CommandP
     handleNextTrack: vi.fn(),
     handlePrevTrack: vi.fn(),
     shuffleQueue: vi.fn(),
+    toggleQueueViewer: vi.fn(),
+    toggleBiliLiveSkipIdlePlaylist: vi.fn(),
     canGenerateAITheme: true,
     isGeneratingTheme: false,
     generateAITheme: vi.fn(),
@@ -61,6 +63,15 @@ const createContext = (overrides: Partial<CommandPaletteContext> = {}): CommandP
 });
 
 describe('command palette registry', () => {
+    it('toggles whether song requests skip the idle playlist', async () => {
+        const context = createContext();
+        const [match] = getCommandPaletteMatches('点歌跳过闲置歌单');
+
+        expect(match.command.id).toBe('playback-toggle-bili-skip-idle');
+        await match.command.execute(match.input, context);
+        expect(context.toggleBiliLiveSkipIdlePlaylist).toHaveBeenCalled();
+    });
+
     it('cycles the subtitle content mode via the unified command', async () => {
         const context = createContext();
         const command = COMMAND_PALETTE_COMMANDS.find(entry => entry.id === 'settings-cycle-subtitle-content-mode');
@@ -370,6 +381,15 @@ describe('command palette registry', () => {
         expect(matchShuffle.command.id).toBe('playback-shuffle');
         matchShuffle.command.execute('', context);
         expect(context.shuffleQueue).toHaveBeenCalled();
+    });
+
+    it('toggles the audience-facing song request queue viewer', () => {
+        const context = createContext();
+        const [match] = getCommandPaletteMatches('点歌观看层', context);
+
+        expect(match.command.id).toBe('playback-toggle-queue-viewer');
+        match.command.execute(match.input, context);
+        expect(context.toggleQueueViewer).toHaveBeenCalled();
     });
 
     it('always exposes the best lyric auto-match command', async () => {

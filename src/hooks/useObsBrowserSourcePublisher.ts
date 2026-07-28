@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { MotionValue } from 'framer-motion';
 import type {
     AudioBands,
@@ -32,6 +32,7 @@ import type {
 } from '../types/obsBrowserSource';
 import {
     buildLegacyObsBrowserSourceBackgroundConfig,
+    buildObsBrowserSourceQueueViewer,
     downsampleObsSpectrum,
     isObsBrowserSourceBlobCoverUrl,
     resolveObsBrowserSourceClockTime,
@@ -42,6 +43,13 @@ import {
 import type { VisualizerTuningBundle } from '../components/visualizer/tuningRegistry';
 import type { VisualizerBackgroundConfig } from '../components/visualizer/backgrounds/definition';
 import { getSongAlbumLabel, getSongArtistLabel } from '../services/onlineMusic/songMetadata';
+import {
+    getBiliLiveConfigSnapshot,
+    getBiliLiveStatusSnapshot,
+    getQueueViewerLayoutConfig,
+    subscribeBiliLiveConfig,
+    subscribeBiliLiveStatus,
+} from '../services/biliLive/biliLiveConfig';
 
 // src/hooks/useObsBrowserSourcePublisher.ts
 // Publishes the single playback surface to the local OBS browser source.
@@ -55,6 +63,7 @@ type UseObsBrowserSourcePublisherOptions = {
     activePlaybackContext: PlaybackContext;
     stageSource: StageSource | null;
     currentSong: SongResult | null;
+    playQueue: SongResult[];
     lyrics: LyricData | null;
     coverUrl: string | null;
     currentTime: MotionValue<number>;
@@ -101,6 +110,7 @@ export const useObsBrowserSourcePublisher = ({
     activePlaybackContext,
     stageSource,
     currentSong,
+    playQueue,
     lyrics,
     coverUrl,
     currentTime,
@@ -130,6 +140,16 @@ export const useObsBrowserSourcePublisher = ({
     monetPortraitImage,
 }: UseObsBrowserSourcePublisherOptions) => {
     const [status, setStatus] = useState<ObsBrowserSourceStatus>(() => emptyObsStatus());
+    const biliLiveStatus = useSyncExternalStore(
+        subscribeBiliLiveStatus,
+        getBiliLiveStatusSnapshot,
+        getBiliLiveStatusSnapshot,
+    );
+    const biliLiveConfig = useSyncExternalStore(
+        subscribeBiliLiveConfig,
+        getBiliLiveConfigSnapshot,
+        getBiliLiveConfigSnapshot,
+    );
     const [obsCoverUrl, setObsCoverUrl] = useState<string | null>(coverUrl);
     const [obsCustomImages, setObsCustomImages] = useState<{
         cappellaEmoji: CappellaEmojiImage[];
@@ -245,11 +265,19 @@ export const useObsBrowserSourcePublisher = ({
             cappellaCustomEmojiImages: obsCustomImages.cappellaEmoji,
             cappellaCustomAvatarImages: obsCustomImages.cappellaAvatar,
             monetPortraitImage: obsCustomImages.monetPortrait,
+            queueViewer: buildObsBrowserSourceQueueViewer(
+                currentSong,
+                playQueue,
+                biliLiveStatus.requestQueue,
+                getQueueViewerLayoutConfig(biliLiveConfig),
+            ),
             updatedAt: Date.now(),
         };
     }, [
         activePlaybackContext,
         background,
+        biliLiveStatus.requestQueue,
+        biliLiveConfig,
         currentSong,
         hideTranslationSubtitle,
         showSubtitleTranslation,
@@ -260,6 +288,7 @@ export const useObsBrowserSourcePublisher = ({
         subtitleFontScale,
         obsCustomImages,
         obsCoverUrl,
+        playQueue,
         seed,
         stageSource,
         staticMode,

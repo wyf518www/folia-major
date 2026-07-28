@@ -3,25 +3,31 @@ import type { MotionValue } from 'framer-motion';
 import type FloatingPlayerControls from '../../FloatingPlayerControls';
 import type SearchWorkspace from '../search/SearchWorkspace';
 import type DevDebugOverlay from '../../DevDebugOverlay';
+import type QueueViewerOverlay from './queue-viewer/QueueViewerOverlay';
+import type QueueViewerOpenButton from './queue-viewer/QueueViewerOpenButton';
 import { PlayerState } from '../../../types';
-import type { SongResult, UnifiedSong, LyricData } from '../../../types';
+import type { SongResult, UnifiedSong, LyricData, Theme } from '../../../types';
 
 // src/components/app/overlays/buildAppOverlaysModel.ts
 
 type SearchOverlayProps = React.ComponentProps<typeof SearchWorkspace>;
 type FloatingControlsProps = React.ComponentProps<typeof FloatingPlayerControls>;
 type DebugOverlayProps = React.ComponentProps<typeof DevDebugOverlay>;
+type QueueViewerProps = React.ComponentProps<typeof QueueViewerOverlay>;
+type QueueViewerOpenButtonProps = React.ComponentProps<typeof QueueViewerOpenButton>;
 
 export type AppOverlaysModel = {
     searchOverlay?: SearchOverlayProps | null;
     debugOverlay?: DebugOverlayProps | null;
     floatingControls?: FloatingControlsProps | null;
+    queueViewer?: QueueViewerProps | null;
+    queueViewerOpenButton?: QueueViewerOpenButtonProps | null;
 };
 
 type BuildAppOverlaysModelParams = {
     currentView: FloatingControlsProps['currentView'];
     isSearchOpen: boolean;
-    theme: any;
+    theme: Theme;
     isDaylight: boolean;
     closeSearchView: () => void;
     handleSearchOverlaySubmit: SearchOverlayProps['onSubmitSearch'];
@@ -56,6 +62,10 @@ type BuildAppOverlaysModelParams = {
     onSeekMainAudio: (time: number) => void;
     onStagePlayerSeek: () => Promise<unknown>;
     noTrackText: string;
+    isQueueViewerVisible: boolean;
+    playQueue: SongResult[];
+    closeQueueViewer: () => void;
+    openQueueViewer: () => void;
 };
 
 // Builds the full overlay model, including detail overlays and floating playback controls.
@@ -97,6 +107,10 @@ export const buildAppOverlaysModel = ({
     onSeekMainAudio,
     onStagePlayerSeek,
     noTrackText,
+    isQueueViewerVisible,
+    playQueue,
+    closeQueueViewer,
+    openQueueViewer,
 }: BuildAppOverlaysModelParams): AppOverlaysModel => ({
     searchOverlay: currentView === 'home'
         ? {
@@ -158,6 +172,24 @@ export const buildAppOverlaysModel = ({
             isDaylight,
             isHidden: currentView === 'player' && isPlayerChromeHidden,
             hideControlBar: shouldHidePlayerProgressBar,
+        }
+        : null,
+    queueViewer: isQueueViewerVisible
+        ? {
+            currentSong,
+            playQueue,
+            currentTime,
+            duration,
+            theme,
+            isDaylight,
+            onClose: closeQueueViewer,
+        }
+        : null,
+    queueViewerOpenButton: !isQueueViewerVisible
+        ? {
+            theme,
+            isDaylight,
+            onOpen: openQueueViewer,
         }
         : null,
 });

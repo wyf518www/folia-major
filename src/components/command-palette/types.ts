@@ -69,6 +69,8 @@ export type CommandPaletteContext = {
     handleNextTrack: () => void;
     handlePrevTrack: () => void;
     shuffleQueue: () => void;
+    toggleQueueViewer: () => void;
+    toggleBiliLiveSkipIdlePlaylist: () => void;
     playQueue: SongResult[];
     playSong: (song: SongResult, queue?: SongResult[]) => void | Promise<void>;
     canGenerateAITheme: boolean;

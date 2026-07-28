@@ -569,7 +569,7 @@ declare global {
       onStagePlayerQueueRequest: (callback: (request: StagePlayerQueueRequest) => void) => () => void;
       biliLiveStart: (payload: { roomId: string | number; sessdata?: string }) => Promise<boolean>;
       biliLiveStop: () => Promise<boolean>;
-      onBiliLiveDanmu: (callback: (danmu: { text: string; uname: string; ts: number }) => void) => () => void;
+      onBiliLiveDanmu: (callback: (danmu: { text: string; uname: string; uid: number; isAdmin: boolean; isAnchor: boolean; guardLevel: number; medalName: string; medalLevel: number; ts: number }) => void) => () => void;
       onBiliLiveStatus: (callback: (status: { status: string; detail?: string }) => void) => () => void;
       onBiliLiveLog: (callback: (entry: { message: string }) => void) => () => void;
     };

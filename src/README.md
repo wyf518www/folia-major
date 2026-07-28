@@ -46,6 +46,7 @@ src/
 - `components/app/home/*` / `player-panel/*` / `overlays/*` / `dialogs/*`
   App 装配层的参数组装与功能邻近文件。
   负责用 `build*.ts` / `create*.ts` 聚合底层 hook / state / action，生成给顶层 app 组件消费的模型和动作。
+  `overlays/queue-viewer/*` 负责主界面上的观众点歌队列与正在播放观看层，直接消费 Folia 播放状态和 Bilibili 点歌请求状态。
 
 - `components/app/search/*`
   搜索工作台 `SearchWorkspace.tsx`、虚拟化结果列表和搜索结果到 GridView 集合描述符的适配层。

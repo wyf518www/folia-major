@@ -263,7 +263,7 @@ export const COMMAND_PALETTE_COMMANDS: CommandPaletteCommand[] = [
     createSettingsCommand('settings-general', 'General settings', 'Open general app preferences', ['general', 'language settings', 'locale', '通用', '语言', 'tongyong', 'yuyan', 'ty', 'yy'], 'options', 'general'),
     createSettingsCommand('settings-playback', 'Playback settings', 'Open playback behavior settings', ['playback settings', 'playback', '播放', '播放设置', 'bofang', 'bofangshezhi', 'bf', 'bfsz'], 'options', 'playback'),
     createSettingsCommand('settings-local-lyrics-priority', 'Local song lyrics priority', 'Choose whether local songs prefer local or online lyrics', ['local lyrics priority', 'online lyrics first', 'local song lyrics', '本地歌曲歌词优先级', '在线优先', '本地歌词', 'bendigeciyouxianji', 'zaixianyouxian', 'bdgcyxj', 'zxyx'], 'options', 'playback'),
-    createSettingsCommand('settings-integration', 'Integration settings', 'Open Stage, Now Playing, and Navidrome settings', ['integration', 'stage', 'now playing', 'navidrome settings', '集成', '连接', 'jicheng', 'lianjie', 'jc', 'lj'], 'options', 'integration'),
+    createSettingsCommand('settings-integration', 'Integration settings', 'Open Stage, Bilibili song request, OBS, and Navidrome settings', ['integration', 'stage', 'now playing', 'bilibili song request', 'queue viewer size', 'navidrome settings', '集成', '连接', '点歌设置', '点歌列表尺寸', 'jicheng', 'lianjie', 'diange shezhi', 'dg', 'jc', 'lj'], 'options', 'integration'),
     createSettingsCommand('settings-discord-presence', 'Discord playback status', 'Open Discord Rich Presence settings', ['discord', 'rich presence', 'discord presence', 'playing status', '播放状态', 'discord状态', 'discordzhuangtai', 'bofangzhuangtai', 'dc', 'zt'], 'options', 'integration'),
     createSettingsCommand('settings-obs-browser-source', 'OBS browser source', 'Open OBS browser source settings', ['obs', 'browser source', 'live source', '直播源', '浏览器源', 'zhiboyuan', 'liulanqiyuan', 'zby', 'llqy'], 'options', 'integration'),
     createSettingsCommand('settings-storage', 'Storage settings', 'Open cache and storage settings', ['storage', 'cache', '存储', '缓存', 'cunchu', 'huancun', 'cc', 'hc'], 'options', 'storage'),
@@ -421,6 +421,30 @@ export const COMMAND_PALETTE_COMMANDS: CommandPaletteCommand[] = [
         icon: Shuffle,
         execute: (_input, context) => {
             context.shuffleQueue();
+            return true;
+        },
+    },
+    {
+        id: 'playback-toggle-queue-viewer',
+        group: 'playback',
+        title: 'Toggle song request queue viewer',
+        description: 'Show or hide the audience-facing queue overlay',
+        keywords: ['queue viewer', 'song request overlay', '点歌队列', '观看层', '点歌观看层', 'diange duilie', 'guankanceng', 'dgdl', 'gkc'],
+        icon: ListMusic,
+        execute: (_input, context) => {
+            context.toggleQueueViewer();
+            return true;
+        },
+    },
+    {
+        id: 'playback-toggle-bili-skip-idle',
+        group: 'playback',
+        title: 'Song requests skip the idle playlist',
+        description: 'Toggle whether the first viewer request immediately skips the current idle song',
+        keywords: ['skip idle playlist', 'song request idle playlist', '点歌跳过闲置歌单', '跳过闲置歌单', '点歌跳过空闲歌单', 'diange tiaoguo xianzhi gedan', 'dgtg', 'tgxzgd'],
+        icon: ListMusic,
+        execute: (_input, context) => {
+            context.toggleBiliLiveSkipIdlePlaylist();
             return true;
         },
     },

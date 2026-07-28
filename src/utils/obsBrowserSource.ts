@@ -4,14 +4,32 @@ import type {
     CappellaEmojiImage,
     MonetBackgroundImage,
     MonetPortraitImage,
+    SongResult,
 } from '../types';
-import type { ObsBrowserSourceClock } from '../types/obsBrowserSource';
+import type {
+    ObsBrowserSourceClock,
+    ObsBrowserSourceQueueRequest,
+    ObsBrowserSourceQueueViewer,
+} from '../types/obsBrowserSource';
 import type { VisualizerBackgroundConfig } from '../components/visualizer/backgrounds/definition';
+import type { QueueViewerLayoutConfig } from '../types/queueViewer';
 
 // src/utils/obsBrowserSource.ts
 // Pure helpers for the OBS browser source timing and compact audio payloads.
 
 export const OBS_SPECTRUM_BIN_LIMIT = 256;
+
+export const buildObsBrowserSourceQueueViewer = (
+    currentSong: SongResult | null,
+    playQueue: SongResult[],
+    requestQueue: ObsBrowserSourceQueueRequest[],
+    layoutConfig: QueueViewerLayoutConfig,
+): ObsBrowserSourceQueueViewer => ({
+    currentSong,
+    playQueue,
+    requestQueue,
+    layoutConfig,
+});
 
 // Keeps pre-background-registry OBS pages responsive until their browser source is refreshed.
 export const buildLegacyObsBrowserSourceBackgroundConfig = (

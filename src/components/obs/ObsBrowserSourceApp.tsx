@@ -6,6 +6,7 @@ import { PlayerState } from '../../types';
 import type { ObsBrowserSourceAudio, ObsBrowserSourceClock, ObsBrowserSourceConfig } from '../../types/obsBrowserSource';
 import { findLatestActiveLineIndex } from '../../utils/appPlaybackHelpers';
 import { resolveObsBrowserSourceClockTime } from '../../utils/obsBrowserSource';
+import QueueViewerOverlay from '../app/overlays/queue-viewer/QueueViewerOverlay';
 
 // src/components/obs/ObsBrowserSourceApp.tsx
 // Read-only OBS browser source renderer driven by Folia's main playback clock.
@@ -28,6 +29,7 @@ const ObsBrowserSourceApp: React.FC = () => {
     const [connected, setConnected] = useState(false);
     const [currentLineIndex, setCurrentLineIndex] = useState(-1);
     const [playbackState, setPlaybackState] = useState<PlayerState>(PlayerState.IDLE);
+    const [duration, setDuration] = useState(0);
     const [obsScale, setObsScale] = useState(1);
     const [obsDimensions, setObsDimensions] = useState({ width: '100vw', height: '100vh' });
     const currentLineIndexRef = useRef(-1);
@@ -123,6 +125,7 @@ const ObsBrowserSourceApp: React.FC = () => {
             setPlaybackState(prev => (
                 prev === nextClock.playerState ? prev : nextClock.playerState
             ));
+            setDuration(prev => (prev === nextClock.duration ? prev : nextClock.duration));
         });
         eventSource.addEventListener('audio', event => {
             const nextAudio = JSON.parse((event as MessageEvent).data) as ObsBrowserSourceAudio;
@@ -212,6 +215,18 @@ const ObsBrowserSourceApp: React.FC = () => {
                 cappellaCustomAvatarImages={config.cappellaCustomAvatarImages}
                 monetPortraitImage={config.monetPortraitImage}
             />
+            {config.queueViewer && (
+                <QueueViewerOverlay
+                    currentSong={config.queueViewer.currentSong}
+                    playQueue={config.queueViewer.playQueue}
+                    requestQueue={config.queueViewer.requestQueue}
+                    layoutConfig={config.queueViewer.layoutConfig}
+                    currentTime={currentTime}
+                    duration={duration}
+                    theme={config.theme}
+                    isDaylight={config.isDaylight}
+                />
+            )}
         </div>
     );
 };

@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import type { VisualizerTuningBundle } from '../components/visualizer/tuningRegistry';
 import type { VisualizerBackgroundConfig } from '../components/visualizer/backgrounds/definition';
+import type { QueueViewerLayoutConfig } from './queueViewer';
 
 // src/types/obsBrowserSource.ts
 // Shared contracts for the local OBS browser source renderer.
@@ -32,6 +33,20 @@ export interface ObsBrowserSourceStatus {
     token: string | null;
     url: string | null;
     clientCount: number;
+}
+
+export interface ObsBrowserSourceQueueRequest {
+    songKey: string;
+    song: SongResult;
+    uname: string;
+    ts: number;
+}
+
+export interface ObsBrowserSourceQueueViewer {
+    currentSong: SongResult | null;
+    playQueue: SongResult[];
+    requestQueue: ObsBrowserSourceQueueRequest[];
+    layoutConfig: QueueViewerLayoutConfig;
 }
 
 export interface ObsBrowserSourceConfig {
@@ -81,6 +96,7 @@ export interface ObsBrowserSourceConfig {
     cappellaCustomEmojiImages?: CappellaEmojiImage[];
     cappellaCustomAvatarImages?: CappellaAvatarImage[];
     monetPortraitImage?: MonetPortraitImage | null;
+    queueViewer?: ObsBrowserSourceQueueViewer;
     updatedAt: number;
 }
 

@@ -1,3 +1,6 @@
+import type { SongResult } from '../../types';
+import type { QueueViewerLayoutConfig } from '../../types/queueViewer';
+
 // src/services/biliLive/biliLiveConfig.ts
 //
 // Configuration + persistence for the Bilibili live 点歌 (song request) feature.
@@ -8,29 +11,79 @@
 export type BiliLiveProvider = 'netease' | 'kugou';
 export type BiliLivePlayMode = 'queue' | 'play';
 
-export interface BiliLiveConfig {
+export type BiliLiveProviderSetting = {
+    id: BiliLiveProvider;
+    enabled: boolean;
+    priority: number;
+};
+
+export type QueueViewerDimensionKey = 'queueListWidth' | 'queueListHeight' | 'nowPlayingCardWidth' | 'nowPlayingCardHeight';
+
+export const normalizeQueueViewerDimension = (key: QueueViewerDimensionKey, value: number): number => {
+    const ranges: Record<QueueViewerDimensionKey, [number, number]> = {
+        queueListWidth: [280, 900],
+        queueListHeight: [220, 900],
+        nowPlayingCardWidth: [320, 1000],
+        nowPlayingCardHeight: [132, 400],
+    };
+    const [min, max] = ranges[key];
+    return Math.min(max, Math.max(min, Math.floor(value)));
+};
+
+export interface BiliLiveConfig extends QueueViewerLayoutConfig {
     enabled: boolean;
     roomId: string;
     sessdata: string;
     /** Comma-separated command prefixes, e.g. "点歌,song,点一首". */
     keywords: string;
     provider: BiliLiveProvider;
+    providerSettings: BiliLiveProviderSetting[];
     playMode: BiliLivePlayMode;
     /** How many search results to request (the first playable one is used). */
     limit: number;
     /** Ignore an identical song keyword repeated within this window. */
     dedupeWindowMs: number;
+    allowRegularUsers: boolean;
+    allowGuards: boolean;
+    allowAdmins: boolean;
+    requiredMedalName: string;
+    requiredMedalLevel: number;
+    maxQueueSize: number;
+    maxRequestsPerUser: number;
+    /** Per-user request cooldown in seconds. -1 disables cooldown. */
+    cooldownSeconds: number;
+    /** Immediately replace an idle-playlist song with the first viewer request. */
+    skipIdlePlaylist: boolean;
 }
 
 export const DEFAULT_BILI_LIVE_CONFIG: BiliLiveConfig = {
     enabled: false,
     roomId: '',
     sessdata: '',
-    keywords: '点歌,song,点一首',
+    keywords: '点歌',
     provider: 'netease',
+    providerSettings: [
+        { id: 'netease', enabled: true, priority: 1 },
+        { id: 'kugou', enabled: false, priority: 2 },
+    ],
     playMode: 'play',
     limit: 5,
     dedupeWindowMs: 8000,
+    allowRegularUsers: true,
+    allowGuards: true,
+    allowAdmins: true,
+    requiredMedalName: '',
+    requiredMedalLevel: 0,
+    maxQueueSize: 20,
+    maxRequestsPerUser: 2,
+    cooldownSeconds: -1,
+    skipIdlePlaylist: true,
+    showQueueList: true,
+    queueListWidth: 432,
+    queueListHeight: 560,
+    showNowPlayingCard: true,
+    nowPlayingCardWidth: 608,
+    nowPlayingCardHeight: 168,
 };
 
 const STORAGE_PREFIX = 'folia_bililive_';
@@ -40,9 +93,25 @@ const KEYS: Record<keyof BiliLiveConfig, string> = {
     sessdata: STORAGE_PREFIX + 'sessdata',
     keywords: STORAGE_PREFIX + 'keywords',
     provider: STORAGE_PREFIX + 'provider',
+    providerSettings: STORAGE_PREFIX + 'provider_settings',
     playMode: STORAGE_PREFIX + 'play_mode',
     limit: STORAGE_PREFIX + 'limit',
     dedupeWindowMs: STORAGE_PREFIX + 'dedupe_window_ms',
+    allowRegularUsers: STORAGE_PREFIX + 'allow_regular_users',
+    allowGuards: STORAGE_PREFIX + 'allow_guards',
+    allowAdmins: STORAGE_PREFIX + 'allow_admins',
+    requiredMedalName: STORAGE_PREFIX + 'required_medal_name',
+    requiredMedalLevel: STORAGE_PREFIX + 'required_medal_level',
+    maxQueueSize: STORAGE_PREFIX + 'max_queue_size',
+    maxRequestsPerUser: STORAGE_PREFIX + 'max_requests_per_user',
+    cooldownSeconds: STORAGE_PREFIX + 'cooldown_seconds',
+    skipIdlePlaylist: STORAGE_PREFIX + 'skip_idle_playlist',
+    showQueueList: STORAGE_PREFIX + 'show_queue_list',
+    queueListWidth: STORAGE_PREFIX + 'queue_list_width',
+    queueListHeight: STORAGE_PREFIX + 'queue_list_height',
+    showNowPlayingCard: STORAGE_PREFIX + 'show_now_playing_card',
+    nowPlayingCardWidth: STORAGE_PREFIX + 'now_playing_card_width',
+    nowPlayingCardHeight: STORAGE_PREFIX + 'now_playing_card_height',
 };
 
 const isBrowser = typeof window !== 'undefined';
@@ -64,16 +133,87 @@ const readBoolean = (key: string, fallback: boolean): boolean => {
     return raw === null ? fallback : raw === 'true';
 };
 
-export const getBiliLiveConfig = (): BiliLiveConfig => ({
-    enabled: readBoolean(KEYS.enabled, DEFAULT_BILI_LIVE_CONFIG.enabled),
-    roomId: readString(KEYS.roomId, DEFAULT_BILI_LIVE_CONFIG.roomId),
-    sessdata: readString(KEYS.sessdata, DEFAULT_BILI_LIVE_CONFIG.sessdata),
-    keywords: readString(KEYS.keywords, DEFAULT_BILI_LIVE_CONFIG.keywords),
-    provider: (readString(KEYS.provider, DEFAULT_BILI_LIVE_CONFIG.provider) as BiliLiveProvider) || DEFAULT_BILI_LIVE_CONFIG.provider,
-    playMode: (readString(KEYS.playMode, DEFAULT_BILI_LIVE_CONFIG.playMode) as BiliLivePlayMode) || DEFAULT_BILI_LIVE_CONFIG.playMode,
-    limit: Math.max(1, readNumber(KEYS.limit, DEFAULT_BILI_LIVE_CONFIG.limit)),
-    dedupeWindowMs: Math.max(0, readNumber(KEYS.dedupeWindowMs, DEFAULT_BILI_LIVE_CONFIG.dedupeWindowMs)),
+const normalizeProviderSettings = (
+    value: unknown,
+    legacyProvider: BiliLiveProvider,
+): BiliLiveProviderSetting[] => {
+    const source = Array.isArray(value) ? value : [];
+    return (['netease', 'kugou'] as BiliLiveProvider[]).map((id, index) => {
+        const entry = source.find((candidate): candidate is Partial<BiliLiveProviderSetting> => (
+            Boolean(candidate) && typeof candidate === 'object' && (candidate as { id?: unknown }).id === id
+        ));
+        return {
+            id,
+            enabled: typeof entry?.enabled === 'boolean' ? entry.enabled : id === legacyProvider,
+            priority: Number.isFinite(Number(entry?.priority))
+                ? Math.max(1, Math.floor(Number(entry?.priority)))
+                : index + 1,
+        };
+    });
+};
+
+const readProviderSettings = (legacyProvider: BiliLiveProvider): BiliLiveProviderSetting[] => {
+    if (!isBrowser) return DEFAULT_BILI_LIVE_CONFIG.providerSettings;
+    const raw = localStorage.getItem(KEYS.providerSettings);
+    if (!raw) return normalizeProviderSettings(undefined, legacyProvider);
+    try {
+        return normalizeProviderSettings(JSON.parse(raw), legacyProvider);
+    } catch {
+        return normalizeProviderSettings(undefined, legacyProvider);
+    }
+};
+
+export const getBiliLiveConfig = (): BiliLiveConfig => {
+    const provider = (readString(KEYS.provider, DEFAULT_BILI_LIVE_CONFIG.provider) as BiliLiveProvider)
+        || DEFAULT_BILI_LIVE_CONFIG.provider;
+    return {
+        enabled: readBoolean(KEYS.enabled, DEFAULT_BILI_LIVE_CONFIG.enabled),
+        roomId: readString(KEYS.roomId, DEFAULT_BILI_LIVE_CONFIG.roomId),
+        sessdata: readString(KEYS.sessdata, DEFAULT_BILI_LIVE_CONFIG.sessdata),
+        keywords: readString(KEYS.keywords, DEFAULT_BILI_LIVE_CONFIG.keywords),
+        provider,
+        providerSettings: readProviderSettings(provider),
+        playMode: (readString(KEYS.playMode, DEFAULT_BILI_LIVE_CONFIG.playMode) as BiliLivePlayMode) || DEFAULT_BILI_LIVE_CONFIG.playMode,
+        limit: Math.max(1, readNumber(KEYS.limit, DEFAULT_BILI_LIVE_CONFIG.limit)),
+        dedupeWindowMs: Math.max(0, readNumber(KEYS.dedupeWindowMs, DEFAULT_BILI_LIVE_CONFIG.dedupeWindowMs)),
+        allowRegularUsers: readBoolean(KEYS.allowRegularUsers, DEFAULT_BILI_LIVE_CONFIG.allowRegularUsers),
+        allowGuards: readBoolean(KEYS.allowGuards, DEFAULT_BILI_LIVE_CONFIG.allowGuards),
+        allowAdmins: readBoolean(KEYS.allowAdmins, DEFAULT_BILI_LIVE_CONFIG.allowAdmins),
+        requiredMedalName: readString(KEYS.requiredMedalName, DEFAULT_BILI_LIVE_CONFIG.requiredMedalName),
+        requiredMedalLevel: Math.max(0, Math.floor(readNumber(KEYS.requiredMedalLevel, DEFAULT_BILI_LIVE_CONFIG.requiredMedalLevel))),
+        maxQueueSize: Math.max(1, Math.floor(readNumber(KEYS.maxQueueSize, DEFAULT_BILI_LIVE_CONFIG.maxQueueSize))),
+        maxRequestsPerUser: Math.max(1, Math.floor(readNumber(KEYS.maxRequestsPerUser, DEFAULT_BILI_LIVE_CONFIG.maxRequestsPerUser))),
+        cooldownSeconds: Math.max(-1, Math.floor(readNumber(KEYS.cooldownSeconds, DEFAULT_BILI_LIVE_CONFIG.cooldownSeconds))),
+        skipIdlePlaylist: readBoolean(KEYS.skipIdlePlaylist, DEFAULT_BILI_LIVE_CONFIG.skipIdlePlaylist),
+        showQueueList: readBoolean(KEYS.showQueueList, DEFAULT_BILI_LIVE_CONFIG.showQueueList),
+        queueListWidth: normalizeQueueViewerDimension('queueListWidth', readNumber(KEYS.queueListWidth, DEFAULT_BILI_LIVE_CONFIG.queueListWidth)),
+        queueListHeight: normalizeQueueViewerDimension('queueListHeight', readNumber(KEYS.queueListHeight, DEFAULT_BILI_LIVE_CONFIG.queueListHeight)),
+        showNowPlayingCard: readBoolean(KEYS.showNowPlayingCard, DEFAULT_BILI_LIVE_CONFIG.showNowPlayingCard),
+        nowPlayingCardWidth: normalizeQueueViewerDimension('nowPlayingCardWidth', readNumber(KEYS.nowPlayingCardWidth, DEFAULT_BILI_LIVE_CONFIG.nowPlayingCardWidth)),
+        nowPlayingCardHeight: normalizeQueueViewerDimension('nowPlayingCardHeight', readNumber(KEYS.nowPlayingCardHeight, DEFAULT_BILI_LIVE_CONFIG.nowPlayingCardHeight)),
+    };
+};
+
+let configSnapshot = getBiliLiveConfig();
+
+export const getBiliLiveConfigSnapshot = (): BiliLiveConfig => configSnapshot;
+
+export const getQueueViewerLayoutConfig = (config: BiliLiveConfig): QueueViewerLayoutConfig => ({
+    showQueueList: config.showQueueList,
+    queueListWidth: config.queueListWidth,
+    queueListHeight: config.queueListHeight,
+    showNowPlayingCard: config.showNowPlayingCard,
+    nowPlayingCardWidth: config.nowPlayingCardWidth,
+    nowPlayingCardHeight: config.nowPlayingCardHeight,
 });
+
+/** Returns enabled providers in stable numeric-priority order. */
+export const getEnabledBiliLiveProviders = (config: BiliLiveConfig): BiliLiveProvider[] => (
+    config.providerSettings
+        .filter(setting => setting.enabled)
+        .sort((a, b) => a.priority - b.priority)
+        .map(setting => setting.id)
+);
 
 const writeField = (key: string, value: string | number | boolean): void => {
     if (!isBrowser) return;
@@ -97,11 +237,30 @@ export const setBiliLiveConfig = (partial: Partial<BiliLiveConfig>): BiliLiveCon
     if (partial.sessdata !== undefined) writeField(KEYS.sessdata, partial.sessdata);
     if (partial.keywords !== undefined) writeField(KEYS.keywords, partial.keywords);
     if (partial.provider !== undefined) writeField(KEYS.provider, partial.provider);
+    if (partial.providerSettings !== undefined && isBrowser) {
+        localStorage.setItem(KEYS.providerSettings, JSON.stringify(normalizeProviderSettings(partial.providerSettings, partial.provider ?? getBiliLiveConfig().provider)));
+    }
     if (partial.playMode !== undefined) writeField(KEYS.playMode, partial.playMode);
     if (partial.limit !== undefined) writeField(KEYS.limit, Math.max(1, Math.floor(partial.limit)));
     if (partial.dedupeWindowMs !== undefined) writeField(KEYS.dedupeWindowMs, Math.max(0, Math.floor(partial.dedupeWindowMs)));
+    if (partial.allowRegularUsers !== undefined) writeField(KEYS.allowRegularUsers, partial.allowRegularUsers);
+    if (partial.allowGuards !== undefined) writeField(KEYS.allowGuards, partial.allowGuards);
+    if (partial.allowAdmins !== undefined) writeField(KEYS.allowAdmins, partial.allowAdmins);
+    if (partial.requiredMedalName !== undefined) writeField(KEYS.requiredMedalName, partial.requiredMedalName);
+    if (partial.requiredMedalLevel !== undefined) writeField(KEYS.requiredMedalLevel, Math.max(0, Math.floor(partial.requiredMedalLevel)));
+    if (partial.maxQueueSize !== undefined) writeField(KEYS.maxQueueSize, Math.max(1, Math.floor(partial.maxQueueSize)));
+    if (partial.maxRequestsPerUser !== undefined) writeField(KEYS.maxRequestsPerUser, Math.max(1, Math.floor(partial.maxRequestsPerUser)));
+    if (partial.cooldownSeconds !== undefined) writeField(KEYS.cooldownSeconds, Math.max(-1, Math.floor(partial.cooldownSeconds)));
+    if (partial.skipIdlePlaylist !== undefined) writeField(KEYS.skipIdlePlaylist, partial.skipIdlePlaylist);
+    if (partial.showQueueList !== undefined) writeField(KEYS.showQueueList, partial.showQueueList);
+    if (partial.queueListWidth !== undefined) writeField(KEYS.queueListWidth, normalizeQueueViewerDimension('queueListWidth', partial.queueListWidth));
+    if (partial.queueListHeight !== undefined) writeField(KEYS.queueListHeight, normalizeQueueViewerDimension('queueListHeight', partial.queueListHeight));
+    if (partial.showNowPlayingCard !== undefined) writeField(KEYS.showNowPlayingCard, partial.showNowPlayingCard);
+    if (partial.nowPlayingCardWidth !== undefined) writeField(KEYS.nowPlayingCardWidth, normalizeQueueViewerDimension('nowPlayingCardWidth', partial.nowPlayingCardWidth));
+    if (partial.nowPlayingCardHeight !== undefined) writeField(KEYS.nowPlayingCardHeight, normalizeQueueViewerDimension('nowPlayingCardHeight', partial.nowPlayingCardHeight));
 
     const next = getBiliLiveConfig();
+    configSnapshot = next;
     listeners.forEach((listener) => {
         try {
             listener(next);
@@ -117,7 +276,7 @@ export const setBiliLiveConfig = (partial: Partial<BiliLiveConfig>): BiliLiveCon
  * prefixes. Returns null when the message is not a song request.
  */
 export const extractSongKeyword = (text: string, keywordsCsv: string): string | null => {
-    const trimmed = text.trim();
+    const trimmed = text.trim().replace(/^[/／]\s*/, '');
     if (!trimmed) return null;
     const keywords = keywordsCsv
         .split(',')
@@ -134,6 +293,21 @@ export const extractSongKeyword = (text: string, keywordsCsv: string): string | 
     return null;
 };
 
+export type BiliLiveDanmuCommand =
+    | { type: 'request'; keyword: string }
+    | { type: 'cancel' }
+    | { type: 'skip' };
+
+/** Parses song requests and the fixed queue-control commands from one danmaku. */
+export const parseBiliLiveDanmuCommand = (text: string, keywordsCsv: string): BiliLiveDanmuCommand | null => {
+    const normalized = text.trim().replace(/^[/／]\s*/, '').trim();
+    if (normalized === '取消点歌') return { type: 'cancel' };
+    if (normalized === '切歌') return { type: 'skip' };
+
+    const keyword = extractSongKeyword(text, keywordsCsv);
+    return keyword ? { type: 'request', keyword } : null;
+};
+
 // ---------------------------------------------------------------------------
 // Live status store — a tiny external store (consumed via useSyncExternalStore)
 // so the settings panel can show the connection state and the last request
@@ -146,7 +320,18 @@ export interface BiliLiveLastRequest {
     uname: string;
     keyword: string;
     title?: string;
-    status: 'searching' | 'queued' | 'played' | 'notFound' | 'error';
+    status: 'searching' | 'queued' | 'played' | 'notFound' | 'queueFull' | 'userLimit' | 'permissionDenied' | 'cooldown' | 'error';
+    ts: number;
+}
+
+export interface BiliLiveRequestQueueItem {
+    id: string;
+    songKey: string;
+    song: SongResult;
+    uname: string;
+    requesterUid?: number;
+    keyword: string;
+    status: 'playing' | 'queued';
     ts: number;
 }
 
@@ -162,9 +347,10 @@ export interface BiliLiveStatusSnapshot {
     detail?: string;
     lastRequest: BiliLiveLastRequest | null;
     lastDanmu: BiliLiveLastDanmu | null;
+    requestQueue: BiliLiveRequestQueueItem[];
 }
 
-let statusSnapshot: BiliLiveStatusSnapshot = { status: 'idle', lastRequest: null, lastDanmu: null };
+let statusSnapshot: BiliLiveStatusSnapshot = { status: 'idle', lastRequest: null, lastDanmu: null, requestQueue: [] };
 const statusListeners = new Set<() => void>();
 
 export const getBiliLiveStatusSnapshot = (): BiliLiveStatusSnapshot => statusSnapshot;
@@ -190,4 +376,3 @@ export const setBiliLiveStatus = (partial: Partial<BiliLiveStatusSnapshot>): voi
     statusSnapshot = { ...statusSnapshot, ...partial };
     notifyStatusListeners();
 };
-
