@@ -1574,6 +1574,7 @@ export default function App() {
         handleNextTrack,
         handlePrevTrack,
         handleToggleLoopMode,
+        navigateBackFromPlayer,
         pausePlayback,
         resumePlayback,
         syncStageLyricsClock,
@@ -3077,7 +3078,11 @@ export default function App() {
                     transition={{ duration: 0.25, ease: 'easeInOut' }}
                 >
                     {currentView === 'home' || currentView === 'player' ? (
-                        <Home model={homeModel} isHomeFullyHidden={isHomeFullyHidden} />
+                        <Home
+                            model={homeModel}
+                            isHomeFullyHidden={isHomeFullyHidden}
+                            isInteractive={shouldShowHomeSurface}
+                        />
                     ) : null}
                 </motion.div>
             </div>
@@ -3205,6 +3210,7 @@ export default function App() {
                 isExecuting={commandPalette.isExecuting}
                 isOpen={commandPalette.isOpen}
                 matches={commandPalette.matches}
+                currentSong={currentSong}
                 pinnedCommands={commandPalette.pinnedCommands}
                 query={commandPalette.query}
                 theme={theme}
@@ -3220,7 +3226,10 @@ export default function App() {
                 onExecuteActive={commandPalette.executeActive}
                 onExecuteMatch={commandPalette.executeMatch}
                 onExecutePinnedCommand={commandPalette.executePinnedCommand}
+                onMoveSongToEnd={moveQueueSongToEnd}
+                onMoveSongToNext={moveQueueSongToNext}
                 onQueryChange={commandPalette.setQuery}
+                onRemoveSong={removeQueueSong}
             />
 
             <AppDialogs model={appDialogsModel} />
