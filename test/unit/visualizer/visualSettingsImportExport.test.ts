@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { compressConfig, decompressConfig } from '@/utils/appearanceCodec';
+import { DEFAULT_SONNET_TUNING } from '@/types';
 
 // test/unit/visualizer/visualSettingsImportExport.test.ts
 // Verifies visual settings configuration compression, base64 encoding, and decompression/restoration.
 
 describe('Visual Settings Import and Export', () => {
+    it('uses the requested Sonnet post-process defaults', () => {
+        expect(DEFAULT_SONNET_TUNING).toMatchObject({
+            postProcessEnabled: false,
+            postProcessGrain: 0.2,
+            postProcessContrast: 0,
+            postProcessRgbShift: 0,
+            postProcessLensDistortion: 0.3,
+            postProcessLensDispersion: 0.6,
+            postProcessHalftone: 0,
+            postProcessVignette: 0.85,
+        });
+    });
+
     const sampleConfig = {
         theme: {
             light: {
@@ -169,6 +183,11 @@ describe('Visual Settings Import and Export', () => {
             portraitOffsetX: -120,
             portraitStyle: 'square' as const,
         },
+        sonnetTuning: {
+            ...DEFAULT_SONNET_TUNING,
+            enableTransitions: true,
+            outerFrameMode: 'frame' as const,
+        },
         songThemeAutoSwitchEnabled: true,
         songThemeAutoGenerateEnabled: true,
     };
@@ -211,6 +230,12 @@ describe('Visual Settings Import and Export', () => {
         expect(decoded.latentBackgroundTuning).toEqual(sampleConfig.latentBackgroundTuning);
         expect(decoded.monetTuning?.portraitOffsetX).toBe(-120);
         expect(decoded.monetTuning?.portraitStyle).toBe('square');
+        expect(decoded.sonnetTuning?.enableTransitions).toBe(true);
+        expect(decoded.sonnetTuning?.outerFrameMode).toBe('frame');
+        expect(decoded.sonnetTuning?.postProcessLensDistortion)
+            .toBe(DEFAULT_SONNET_TUNING.postProcessLensDistortion);
+        expect(decoded.sonnetTuning?.postProcessLensDispersion)
+            .toBe(DEFAULT_SONNET_TUNING.postProcessLensDispersion);
         expect(decoded.songThemeAutoSwitchEnabled).toBe(true);
         expect(decoded.songThemeAutoGenerateEnabled).toBe(true);
 
@@ -260,6 +285,24 @@ describe('Visual Settings Import and Export', () => {
 
         expect(decoded.lyricsFontWeight).toBeNull();
         expect(decoded.subtitleFontWeight).toBeNull();
+    });
+
+    it('round-trips Sonnet tuning through the renderer tuning bundle', () => {
+        const sonnet = {
+            cameraIntensity: 1.25,
+            typographyMotion: 0.8,
+            mgDensity: 1.6,
+            textureResolution: 4,
+            postProcessLensDistortion: 0.7,
+            postProcessLensDispersion: 0.8,
+        };
+        const decoded = decompressConfig(compressConfig({
+            visualizerMode: 'sonnet',
+            visualizerTunings: { sonnet },
+        }));
+
+        expect(decoded.visualizerMode).toBe('sonnet');
+        expect(decoded.visualizerTunings?.sonnet).toEqual(sonnet);
     });
 
     it('migrates the removed Nomand random dithering option to 8x8', () => {

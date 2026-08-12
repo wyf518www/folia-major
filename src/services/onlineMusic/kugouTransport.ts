@@ -1,3 +1,4 @@
+import md5 from 'blueimp-md5';
 import { OnlineProviderError } from '../../types/onlineMusic';
 import { readProviderSessionValue, removeProviderSessionValue, writeProviderSessionValue } from './providerStorage';
 
@@ -5,7 +6,8 @@ import { readProviderSessionValue, removeProviderSessionValue, writeProviderSess
 
 export const KUGOU_OPERATIONS = [
     'register_dev', 'login_qr_key', 'login_qr_create', 'login_qr_check', 'logout',
-    'user_detail', 'user_vip_detail', 'youth_union_vip', 'youth_day_vip', 'user_playlist', 'user_cloud', 'user_cloud_url', 'search',
+    'user_detail', 'user_vip_detail', 'youth_union_vip', 'youth_day_vip', 'youth_day_vip_upgrade',
+    'user_playlist', 'user_cloud', 'user_cloud_url', 'search',
     'audio', 'krm_audio', 'song_url', 'song_climax', 'search_lyric', 'lyric', 'playlist_track_all',
     'playlist_detail',
     'album_detail', 'album_songs', 'artist_detail', 'artist_albums', 'artist_audios',
@@ -26,6 +28,7 @@ const ENDPOINTS: Record<KugouOperation, string> = {
     user_vip_detail: '/user/vip/detail',
     youth_union_vip: '/youth/union/vip',
     youth_day_vip: '/youth/day/vip',
+    youth_day_vip_upgrade: '/youth/day/vip/upgrade',
     user_playlist: '/user/playlist',
     user_cloud: '/user/cloud',
     user_cloud_url: '/user/cloud/url',
@@ -88,6 +91,87 @@ const getWebSessionCookie = (): string => {
     return Array.from(values, ([key, value]) => `${key}=${value}`).join(';');
 };
 
+export const hasKugouAuthenticatedSearchSession = (): boolean => {
+    // Electron keeps the reusable token/dfid in the encrypted main-process bridge. The account id
+    // is only a non-secret hint that lets this synchronous selector choose authenticated search.
+    if (typeof window !== 'undefined' && window.electron?.kugouRequest) {
+        return Boolean(readProviderSessionValue('kugou', 'userid'));
+    }
+    const cookie = getWebSessionCookie();
+    return ['token', 'userid', 'dfid'].every(key => (
+        new RegExp(`(?:^|;)\\s*${key}=[^;]+`, 'i').test(cookie)
+    ));
+};
+
+// Reproduces KuGou's anonymous Android search signature used before account-backed provider search.
+export const requestKugouAnonymousSearch = async (
+    keyword: string,
+    page: number,
+    pagesize: number,
+): Promise<any> => {
+    const clientTimeMs = Date.now();
+    const clientTimeSec = Math.floor(clientTimeMs / 1000);
+    const mid = md5(String(clientTimeMs));
+    const params: Record<string, string | number> = {
+        sorttype: '0',
+        keyword,
+        pagesize,
+        page,
+        userid: '0',
+        appid: '3116',
+        token: '',
+        clienttime: clientTimeSec,
+        iscorrection: '1',
+        uuid: '-',
+        mid,
+        dfid: '-',
+        clientver: '11070',
+        platform: 'AndroidFilter',
+    };
+    const signatureSource = Object.keys(params)
+        .sort()
+        .map(key => `${key}=${params[key]}`)
+        .join('');
+    params.signature = md5(
+        `LnT6xpN3khm36zse0QzvmgTZ3waWdRSA${signatureSource}LnT6xpN3khm36zse0QzvmgTZ3waWdRSA`,
+    );
+
+    const targetUrl = new URL('http://complexsearch.kugou.com/v2/search/song');
+    Object.entries(params).forEach(([key, value]) => targetUrl.searchParams.set(key, String(value)));
+    const requestUrl = typeof window !== 'undefined' && window.electron
+        ? targetUrl.toString()
+        : `/api/lyric-proxy?url=${encodeURIComponent(targetUrl.toString())}`;
+    const response = await fetch(requestUrl, {
+        method: 'GET',
+        credentials: 'omit',
+        headers: {
+            'User-Agent': 'Android14-1070-11070-201-0-SearchSong-wifi',
+            'KG-Rec': '1',
+            'KG-RC': '1',
+            'KG-CLIENTTIMEMS': String(clientTimeMs),
+            mid,
+            'x-router': 'complexsearch.kugou.com',
+        },
+    });
+    if (!response.ok) {
+        throw new OnlineProviderError(
+            'network',
+            `KuGou anonymous search failed: ${response.status}`,
+            'kugou',
+        );
+    }
+    const body = await response.json();
+    const errorCode = Number(body?.error_code);
+    if (Number.isFinite(errorCode) && errorCode !== 0 && errorCode !== 200) {
+        throw new OnlineProviderError(
+            'network',
+            `KuGou anonymous search failed: ${errorCode}`,
+            'kugou',
+        );
+    }
+    return body;
+};
+
 const clearWebDeviceIdentity = (): void => {
     removeProviderSessionValue('kugou', 'dfid');
     const storedCookie = readProviderSessionValue('kugou', 'cookie');
@@ -114,6 +198,21 @@ const persistWebSession = (response: any): void => {
     if (dfid) writeProviderSessionValue('kugou', 'dfid', String(dfid));
 };
 
+/**
+ * Removes credentials written by older desktop builds. Electron only retains the non-sensitive
+ * account id in renderer storage; every reusable credential stays in the encrypted IPC bridge.
+ */
+const persistElectronAccountHint = (operation: KugouOperation, response: any): void => {
+    ['cookie', 'token', 'dfid'].forEach(key => removeProviderSessionValue('kugou', key));
+    if (operation === 'logout') {
+        removeProviderSessionValue('kugou', 'userid');
+        return;
+    }
+    const payload = response?.data || response?.body?.data || response?.body || response;
+    const userId = payload?.userid ?? payload?.user_id;
+    if (userId) writeProviderSessionValue('kugou', 'userid', String(userId));
+};
+
 export const getKugouTransportAvailability = () => {
     if (typeof window !== 'undefined' && window.electron?.kugouRequest) return { configured: true } as const;
     return getWebApiBase()
@@ -124,8 +223,13 @@ export const getKugouTransportAvailability = () => {
 // Routes one provider request through Electron IPC or an explicitly configured Web backend.
 export const requestKugou = async <T = unknown>(operation: KugouOperation, params: KugouParams = {}): Promise<T> => {
     if (typeof window !== 'undefined' && window.electron?.kugouRequest) {
-        const response = await window.electron.kugouRequest(operation, params);
-        persistWebSession(response);
+        // Account credentials are injected by the main-process bridge. Drop legacy renderer values
+        // at the IPC boundary so an old localStorage token cannot keep circulating after migration.
+        const electronParams = Object.fromEntries(
+            Object.entries(params).filter(([key]) => !['token', 'dfid', 'cookie'].includes(key.toLowerCase())),
+        );
+        const response = await window.electron.kugouRequest(operation, electronParams);
+        persistElectronAccountHint(operation, response);
         return response as T;
     }
 

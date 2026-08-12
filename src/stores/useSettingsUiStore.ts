@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type React from 'react';
-import { DEFAULT_CADENZA_TUNING, DEFAULT_CAPPELLA_TUNING, DEFAULT_CLASSIC_TUNING, DEFAULT_CLADDAGH_TUNING, DEFAULT_DIORAMA_TUNING, DEFAULT_FUME_TUNING, DEFAULT_LATENT_BACKGROUND_TUNING, DEFAULT_MONET_BACKGROUND_TUNING, DEFAULT_MONET_TUNING, DEFAULT_NOMAND_BACKGROUND_TUNING, DEFAULT_PARTITA_TUNING, DEFAULT_PENDOLO_TUNING, DEFAULT_TILT_TUNING, DIORAMA_PARTICLE_DENSITY_MAX, DIORAMA_PARTICLE_DENSITY_MIN, DIORAMA_PARTICLE_GLOW_INTENSITY_MAX, DIORAMA_PARTICLE_GLOW_INTENSITY_MIN, DIORAMA_PARTICLE_SIZE_MAX, DIORAMA_PARTICLE_SIZE_MIN, type CadenzaTuning, type CappellaAvatarImage, type CappellaAvatarSource, type CappellaEmojiImage, type CappellaTuning, type ClassicTuning, type CladdaghTuning, type DioramaTuning, type FumeTuning, type LatentBackgroundColorSource, type LatentBackgroundDisplayMode, type LatentBackgroundTuning, type LocalLyricsPriority, type LyricProviderSource, type MonetBackgroundImage, type MonetBackgroundLayout, type MonetBackgroundSource, type MonetBackgroundTuning, type MonetBackgroundWashColorMode, type MonetPortraitImage, type MonetPortraitSource, type MonetTuning, type NomandBackgroundDitheringType, type NomandBackgroundSource, type NomandBackgroundTuning, type PartitaTuning, type PendoloTuning, type QueueAddBehavior, type StatusMessage, type StoredCappellaAvatarImage, type StoredCappellaEmojiImage, type StoredCustomLyricsFont, type StoredMonetBackgroundImage, type StoredMonetPortraitImage, type SubtitleContentMode, type Theme, type TiltTuning, type UrlBackgroundItem, type VisualizerBackgroundMode, type VisualizerFrameRate, type VisualizerMode } from '../types';
+import { DEFAULT_CADENZA_TUNING, DEFAULT_CAPPELLA_TUNING, DEFAULT_CLASSIC_TUNING, DEFAULT_CLADDAGH_TUNING, DEFAULT_DIORAMA_TUNING, DEFAULT_FUME_TUNING, DEFAULT_LATENT_BACKGROUND_TUNING, DEFAULT_MONET_BACKGROUND_TUNING, DEFAULT_MONET_TUNING, DEFAULT_NOMAND_BACKGROUND_TUNING, DEFAULT_PARTITA_TUNING, DEFAULT_PENDOLO_TUNING, DEFAULT_SONNET_TUNING, DEFAULT_TILT_TUNING, DIORAMA_PARTICLE_DENSITY_MAX, DIORAMA_PARTICLE_DENSITY_MIN, DIORAMA_PARTICLE_GLOW_INTENSITY_MAX, DIORAMA_PARTICLE_GLOW_INTENSITY_MIN, DIORAMA_PARTICLE_SIZE_MAX, DIORAMA_PARTICLE_SIZE_MIN, type CadenzaTuning, type CappellaAvatarImage, type CappellaAvatarSource, type CappellaEmojiImage, type CappellaTuning, type ClassicTuning, type CladdaghTuning, type DioramaTuning, type FumeTuning, type LatentBackgroundColorSource, type LatentBackgroundDisplayMode, type LatentBackgroundTuning, type LocalLyricsPriority, type LyricProviderSource, type MonetBackgroundImage, type MonetBackgroundLayout, type MonetBackgroundSource, type MonetBackgroundTuning, type MonetBackgroundWashColorMode, type MonetPortraitImage, type MonetPortraitSource, type MonetTuning, type NomandBackgroundDitheringType, type NomandBackgroundSource, type NomandBackgroundTuning, type PartitaTuning, type PendoloTuning, type QueueAddBehavior, type SonnetTuning, type StatusMessage, type StoredCappellaAvatarImage, type StoredCappellaEmojiImage, type StoredCustomLyricsFont, type StoredMonetBackgroundImage, type StoredMonetPortraitImage, type SubtitleContentMode, type Theme, type TiltTuning, type UrlBackgroundItem, type VisualizerBackgroundMode, type VisualizerFrameRate, type VisualizerMode } from '../types';
 import { DEFAULT_VISUALIZER_MODE, getVisualizerModeLabel, getVisualizerRegistryEntry, hasVisualizerMode } from '../components/visualizer/registry';
 import { DEFAULT_VISUALIZER_BACKGROUND_MODE, hasVisualizerBackgroundMode } from '../components/visualizer/backgrounds/registry';
 import { resolveDioramaMoteCircumference, resolveDioramaMoteRadial } from '../components/visualizer/diorama/dioramaMoteField';
@@ -24,6 +24,12 @@ import {
     writePinnedCommandIds,
     type PinnedCommandIds,
 } from '../components/command-palette/pinnedCommandPreferences';
+import {
+    readStoredAudioEqualizerSettings,
+    resolveAudioEqualizerSettings,
+    writeStoredAudioEqualizerSettings,
+    type AudioEqualizerSettings,
+} from '../utils/audioEqualizer';
 
 // src/stores/useSettingsUiStore.ts
 // Shared settings state and actions used by App, Home, and SettingsModal.
@@ -46,6 +52,7 @@ export type SettingsModalState = {
 
 export const MINIMIZE_TO_TRAY_STORAGE_KEY = 'minimize_to_tray';
 export const VOICE_INPUT_PAUSE_STORAGE_KEY = 'voice_input_pause_enabled';
+export const PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK_STORAGE_KEY = 'prevent_display_sleep_during_playback';
 export const HIDE_TASKBAR_ICON_STORAGE_KEY = 'hide_taskbar_icon';
 export const REMOTE_CONTROL_SKIP_TASKBAR_STORAGE_KEY = 'remote_control_skip_taskbar';
 export const OPEN_PLAYER_ON_LAUNCH_STORAGE_KEY = 'open_player_on_launch';
@@ -55,6 +62,7 @@ export const SHOW_HARMONY_SUBTITLE_STORAGE_KEY = 'show_harmony_subtitle';
 export const HARMONY_SUBTITLE_BACKGROUND_STORAGE_KEY = 'harmony_subtitle_background';
 export const SHOW_SUBTITLE_TRANSLATION_STORAGE_KEY = 'show_subtitle_translation';
 export const SUBTITLE_CONTENT_MODE_STORAGE_KEY = 'subtitle_content_mode';
+export const FOLLOW_SYSTEM_THEME_STORAGE_KEY = 'follow_system_theme';
 const LYRICS_FONT_FALLBACK_FAMILIES_STORAGE_KEY = 'lyrics_font_fallback_families';
 const LYRICS_FONT_WEIGHT_STORAGE_KEY = 'lyrics_font_weight';
 const SUBTITLE_FONT_INHERITS_LYRICS_STORAGE_KEY = 'subtitle_font_inherits_lyrics';
@@ -64,6 +72,7 @@ const SUBTITLE_FONT_FAMILY_STORAGE_KEY = 'subtitle_font_family';
 const SUBTITLE_FONT_FALLBACK_FAMILIES_STORAGE_KEY = 'subtitle_font_fallback_families';
 const SUBTITLE_FONT_WEIGHT_STORAGE_KEY = 'subtitle_font_weight';
 export const VISUALIZER_OPACITY_STORAGE_KEY = 'visualizer_opacity';
+export const SONNET_PERFORMANCE_WARNING_DISMISSED_STORAGE_KEY = 'sonnet_performance_warning_dismissed';
 
 const getStoredBoolean = (key: string, fallback: boolean) => {
     if (typeof window === 'undefined') {
@@ -78,6 +87,14 @@ const setStoredBoolean = (key: string, value: boolean) => {
     if (typeof window !== 'undefined') {
         localStorage.setItem(key, String(value));
     }
+};
+
+export const readSystemThemeIsDaylight = (): boolean | null => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return null;
+    }
+
+    return window.matchMedia('(prefers-color-scheme: light)').matches;
 };
 
 export const readStoredSubtitleContentMode = (): SubtitleContentMode => {
@@ -186,6 +203,10 @@ const readStoredVisualizerMode = (): VisualizerMode => {
 
     return hasVisualizerMode(saved) ? saved : DEFAULT_VISUALIZER_MODE;
 };
+
+const readStoredSonnetPerformanceWarningDismissed = () => (
+    getStoredBoolean(SONNET_PERFORMANCE_WARNING_DISMISSED_STORAGE_KEY, false)
+);
 
 const readStoredVisualizerFrameRate = (): VisualizerFrameRate => {
     if (typeof window === 'undefined') {
@@ -445,6 +466,59 @@ const readStoredPendoloTuning = (): PendoloTuning => {
         };
     } catch {
         return DEFAULT_PENDOLO_TUNING;
+    }
+};
+
+const readStoredSonnetTuning = (): SonnetTuning => {
+    if (typeof window === 'undefined') return DEFAULT_SONNET_TUNING;
+    const saved = localStorage.getItem('sonnet_tuning');
+    if (!saved) return DEFAULT_SONNET_TUNING;
+    try {
+        const parsed = JSON.parse(saved) as Partial<SonnetTuning>;
+        return {
+            cameraIntensity: resolvePendoloNumber(parsed.cameraIntensity, DEFAULT_SONNET_TUNING.cameraIntensity, 0, 2),
+            typographyMotion: resolvePendoloNumber(parsed.typographyMotion, DEFAULT_SONNET_TUNING.typographyMotion, 0, 2),
+            mgDensity: resolvePendoloNumber(parsed.mgDensity, DEFAULT_SONNET_TUNING.mgDensity, 0, 2),
+            showOnlyText: typeof parsed.showOnlyText === 'boolean'
+                ? parsed.showOnlyText
+                : DEFAULT_SONNET_TUNING.showOnlyText,
+            showGuide: typeof parsed.showGuide === 'boolean'
+                ? parsed.showGuide
+                : DEFAULT_SONNET_TUNING.showGuide,
+            showBackgroundMg: typeof parsed.showBackgroundMg === 'boolean'
+                ? parsed.showBackgroundMg
+                : DEFAULT_SONNET_TUNING.showBackgroundMg,
+            showFixedGeo: typeof parsed.showFixedGeo === 'boolean'
+                ? parsed.showFixedGeo
+                : DEFAULT_SONNET_TUNING.showFixedGeo,
+            showGiantDecorativeText: typeof parsed.showGiantDecorativeText === 'boolean'
+                ? parsed.showGiantDecorativeText
+                : DEFAULT_SONNET_TUNING.showGiantDecorativeText,
+            showBackgroundDecor: typeof parsed.showBackgroundDecor === 'boolean'
+                ? parsed.showBackgroundDecor
+                : DEFAULT_SONNET_TUNING.showBackgroundDecor,
+            enableTransitions: typeof parsed.enableTransitions === 'boolean'
+                ? parsed.enableTransitions
+                : DEFAULT_SONNET_TUNING.enableTransitions,
+            outerFrameMode: parsed.outerFrameMode === 'none'
+                || parsed.outerFrameMode === 'frame'
+                || parsed.outerFrameMode === 'full'
+                ? parsed.outerFrameMode
+                : DEFAULT_SONNET_TUNING.outerFrameMode,
+            textureResolution: resolvePendoloNumber(parsed.textureResolution, DEFAULT_SONNET_TUNING.textureResolution, 0.5, 4),
+            postProcessEnabled: typeof parsed.postProcessEnabled === 'boolean'
+                ? parsed.postProcessEnabled
+                : DEFAULT_SONNET_TUNING.postProcessEnabled,
+            postProcessGrain: resolvePendoloNumber(parsed.postProcessGrain, DEFAULT_SONNET_TUNING.postProcessGrain, 0, 1),
+            postProcessContrast: resolvePendoloNumber(parsed.postProcessContrast, DEFAULT_SONNET_TUNING.postProcessContrast, 0, 1),
+            postProcessRgbShift: resolvePendoloNumber(parsed.postProcessRgbShift, DEFAULT_SONNET_TUNING.postProcessRgbShift, 0, 1),
+            postProcessHalftone: resolvePendoloNumber(parsed.postProcessHalftone, DEFAULT_SONNET_TUNING.postProcessHalftone, 0, 1),
+            postProcessVignette: resolvePendoloNumber(parsed.postProcessVignette, DEFAULT_SONNET_TUNING.postProcessVignette, 0, 2),
+            postProcessLensDistortion: resolvePendoloNumber(parsed.postProcessLensDistortion, DEFAULT_SONNET_TUNING.postProcessLensDistortion, 0, 2),
+            postProcessLensDispersion: resolvePendoloNumber(parsed.postProcessLensDispersion, DEFAULT_SONNET_TUNING.postProcessLensDispersion, 0, 1),
+        };
+    } catch {
+        return DEFAULT_SONNET_TUNING;
     }
 };
 
@@ -1087,6 +1161,7 @@ export type SettingsUiState = {
     disableVisualizerGeometricBackground: boolean;
     minimizeToTray: boolean;
     voiceInputPauseEnabled: boolean;
+    preventDisplaySleepDuringPlayback: boolean;
     hideTaskbarIcon: boolean;
     hideRemoteControlTaskbarIcon: boolean;
     openPlayerOnLaunch: boolean;
@@ -1102,8 +1177,13 @@ export type SettingsUiState = {
     urlBackgroundSelectedId: string | null;
     visualizerFrameRate: VisualizerFrameRate;
     isDaylight: boolean;
+    followSystemTheme: boolean;
     visualizerMode: VisualizerMode;
     randomVisualizerModePerSong: boolean;
+    sonnetPerformanceWarningOpen: boolean;
+    sonnetPerformanceWarningDontShowAgain: boolean;
+    sonnetPerformanceWarningDismissed: boolean;
+    pendingVisualizerMode: VisualizerMode | null;
     classicTuning: ClassicTuning;
     cadenzaTuning: CadenzaTuning;
     partitaTuning: PartitaTuning;
@@ -1117,6 +1197,7 @@ export type SettingsUiState = {
     latentBackgroundTuning: LatentBackgroundTuning;
     monetTuning: MonetTuning;
     pendoloTuning: PendoloTuning;
+    sonnetTuning: SonnetTuning;
     storedCappellaEmojiPack: StoredCappellaEmojiImage[];
     cappellaCustomEmojiImages: CappellaEmojiImage[];
     isLoadingCappellaCustomEmojiPack: boolean;
@@ -1154,6 +1235,8 @@ export type SettingsUiState = {
     webObsThemeMode: 'static' | 'builtin' | 'ai';
     queueAddBehavior: QueueAddBehavior;
     audioOutputDeviceId: string;
+    audioEqualizerSettings: AudioEqualizerSettings;
+    isAudioEqualizerOpen: boolean;
     volume: number;
     isMuted: boolean;
     loopMode: 'off' | 'all' | 'one';
@@ -1174,7 +1257,7 @@ export type SettingsUiState = {
     setAudioQuality: (quality: AudioQuality) => void;
     setTransparentPlayerBackgroundFromSystem: (enabled: boolean) => void;
     handleTogglePlayerPageNativeBlur: (enable: boolean) => void;
-    setDesktopPreferenceSnapshot: (settings: { MINIMIZE_TO_TRAY?: unknown; HIDE_TASKBAR_ICON?: unknown; REMOTE_CONTROL_SKIP_TASKBAR?: unknown; VOICE_INPUT_PAUSE_ENABLED?: unknown; }) => void;
+    setDesktopPreferenceSnapshot: (settings: { MINIMIZE_TO_TRAY?: unknown; HIDE_TASKBAR_ICON?: unknown; REMOTE_CONTROL_SKIP_TASKBAR?: unknown; VOICE_INPUT_PAUSE_ENABLED?: unknown; PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK?: unknown; }) => void;
     setStoredCappellaEmojiPack: (pack: StoredCappellaEmojiImage[]) => void;
     setCappellaCustomEmojiImages: (images: CappellaEmojiImage[]) => void;
     setIsLoadingCappellaCustomEmojiPack: (loading: boolean) => void;
@@ -1210,6 +1293,7 @@ export type SettingsUiState = {
     handleToggleDisableVisualizerGeometricBackground: (disable: boolean) => void;
     handleToggleMinimizeToTray: (enable: boolean) => void;
     handleToggleVoiceInputPause: (enable: boolean) => void;
+    handleTogglePreventDisplaySleepDuringPlayback: (enable: boolean) => void;
     handleToggleHideTaskbarIcon: (enable: boolean) => void;
     handleToggleHideRemoteControlTaskbarIcon: (enable: boolean) => void;
     handleToggleOpenPlayerOnLaunch: (enable: boolean) => void;
@@ -1229,7 +1313,12 @@ export type SettingsUiState = {
     handleSetUrlBackgroundList: (items: UrlBackgroundItem[]) => void;
     handleSetVisualizerFrameRate: (frameRate: VisualizerFrameRate) => void;
     setDaylightPreference: (isDaylight: boolean) => void;
-    handleSetVisualizerMode: (mode: VisualizerMode, options?: { notify?: boolean }) => void;
+    setDaylightPreferenceFromSystem: (isDaylight: boolean) => void;
+    setFollowSystemTheme: (enabled: boolean) => void;
+    handleSetVisualizerMode: (mode: VisualizerMode, options?: { notify?: boolean; skipSonnetWarning?: boolean }) => void;
+    handleSetSonnetPerformanceWarningDontShowAgain: (enabled: boolean) => void;
+    handleConfirmSonnetPerformanceWarning: () => void;
+    handleCancelSonnetPerformanceWarning: () => void;
     handleToggleRandomVisualizerModePerSong: (enable: boolean) => void;
     handleSetClassicTuning: (patch: Partial<ClassicTuning>) => void;
     handleResetClassicTuning: () => void;
@@ -1257,6 +1346,8 @@ export type SettingsUiState = {
     handleResetMonetTuning: () => void;
     handleSetPendoloTuning: (patch: Partial<PendoloTuning>) => void;
     handleResetPendoloTuning: () => void;
+    handleSetSonnetTuning: (patch: Partial<SonnetTuning>) => void;
+    handleResetSonnetTuning: () => void;
     handleUploadMonetBackgroundImage: (files: File[]) => Promise<{ ok: boolean; error?: string; }>;
     handleClearMonetBackgroundImage: () => Promise<void>;
     handleUploadMonetPortraitImage: (files: File[]) => Promise<{ ok: boolean; error?: string; }>;
@@ -1290,6 +1381,9 @@ export type SettingsUiState = {
     setWebObsThemeMode: (mode: 'static' | 'builtin' | 'ai') => void;
     handleSetQueueAddBehavior: (behavior: QueueAddBehavior) => void;
     handleSetAudioOutputDeviceId: (deviceId: string) => void;
+    handleSetAudioEqualizerSettings: (settings: AudioEqualizerSettings) => void;
+    openAudioEqualizer: () => void;
+    closeAudioEqualizer: () => void;
     handleSetVolume: (val: number) => void;
     handleToggleMute: () => void;
     handleToggleLoopMode: () => void;
@@ -1305,6 +1399,12 @@ export type SettingsUiState = {
 const notify = (get: () => SettingsUiState, message: StatusMessage) => {
     get().statusSetter?.(message);
 };
+
+const initialFollowSystemTheme = getStoredBoolean(FOLLOW_SYSTEM_THEME_STORAGE_KEY, false);
+const initialStoredDaylight = getStoredBoolean('default_theme_daylight', false);
+const initialDaylight = initialFollowSystemTheme
+    ? (readSystemThemeIsDaylight() ?? initialStoredDaylight)
+    : initialStoredDaylight;
 
 export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
     statusSetter: null,
@@ -1329,23 +1429,29 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
     disableVisualizerGeometricBackground: getStoredBoolean('disable_visualizer_geometric_background', false),
     minimizeToTray: getStoredBoolean(MINIMIZE_TO_TRAY_STORAGE_KEY, false),
     voiceInputPauseEnabled: getStoredBoolean(VOICE_INPUT_PAUSE_STORAGE_KEY, false),
+    preventDisplaySleepDuringPlayback: getStoredBoolean(PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK_STORAGE_KEY, false),
     hideTaskbarIcon: getStoredBoolean(HIDE_TASKBAR_ICON_STORAGE_KEY, false),
     hideRemoteControlTaskbarIcon: getStoredBoolean(REMOTE_CONTROL_SKIP_TASKBAR_STORAGE_KEY, false),
     openPlayerOnLaunch: getStoredBoolean(OPEN_PLAYER_ON_LAUNCH_STORAGE_KEY, false),
     enableMediaCache: getStoredBoolean(ENABLE_MEDIA_CACHE_KEY, false),
     backgroundOpacity: readStoredBackgroundOpacity(),
     subtitleOverlayOpacity: readStoredSubtitleOverlayOpacity(),
-    subtitleOverlayBackground: getStoredBoolean(SUBTITLE_OVERLAY_BACKGROUND_STORAGE_KEY, false),
+    subtitleOverlayBackground: getStoredBoolean(SUBTITLE_OVERLAY_BACKGROUND_STORAGE_KEY, true),
     showHarmonySubtitle: getStoredBoolean(SHOW_HARMONY_SUBTITLE_STORAGE_KEY, true),
-    harmonySubtitleBackground: getStoredBoolean(HARMONY_SUBTITLE_BACKGROUND_STORAGE_KEY, false),
+    harmonySubtitleBackground: getStoredBoolean(HARMONY_SUBTITLE_BACKGROUND_STORAGE_KEY, true),
     visualizerOpacity: readStoredVisualizerOpacity(),
     visualizerBackgroundMode: readStoredVisualizerBackgroundMode(),
     urlBackgroundList: readStoredUrlBackgroundList(),
     urlBackgroundSelectedId: readStoredUrlBackgroundSelectedId(),
     visualizerFrameRate: readStoredVisualizerFrameRate(),
-    isDaylight: getStoredBoolean('default_theme_daylight', false),
+    followSystemTheme: initialFollowSystemTheme,
+    isDaylight: initialDaylight,
     visualizerMode: readStoredVisualizerMode(),
     randomVisualizerModePerSong: getStoredBoolean('random_visualizer_mode_per_song', false),
+    sonnetPerformanceWarningOpen: false,
+    sonnetPerformanceWarningDontShowAgain: false,
+    sonnetPerformanceWarningDismissed: readStoredSonnetPerformanceWarningDismissed(),
+    pendingVisualizerMode: null,
     classicTuning: readStoredClassicTuning(),
     cadenzaTuning: readStoredCadenzaTuning(),
     partitaTuning: readStoredPartitaTuning(),
@@ -1359,6 +1465,7 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
     latentBackgroundTuning: readStoredLatentBackgroundTuning(),
     monetTuning: readStoredMonetTuning(),
     pendoloTuning: readStoredPendoloTuning(),
+    sonnetTuning: readStoredSonnetTuning(),
     storedCappellaEmojiPack: [],
     cappellaCustomEmojiImages: [],
     isLoadingCappellaCustomEmojiPack: true,
@@ -1394,6 +1501,8 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
     webObsThemeMode: readStoredWebObsThemeMode(),
     queueAddBehavior: readStoredQueueAddBehavior(),
     audioOutputDeviceId: readStoredAudioOutputDeviceId(),
+    audioEqualizerSettings: readStoredAudioEqualizerSettings(),
+    isAudioEqualizerOpen: false,
     volume: readStoredVolume(),
     isMuted: getStoredBoolean('player_is_muted', false),
     loopMode: readStoredLoopMode(),
@@ -1451,6 +1560,10 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
         if (typeof settings.VOICE_INPUT_PAUSE_ENABLED === 'boolean') {
             patch.voiceInputPauseEnabled = settings.VOICE_INPUT_PAUSE_ENABLED;
             setStoredBoolean(VOICE_INPUT_PAUSE_STORAGE_KEY, settings.VOICE_INPUT_PAUSE_ENABLED);
+        }
+        if (typeof settings.PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK === 'boolean') {
+            patch.preventDisplaySleepDuringPlayback = settings.PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK;
+            setStoredBoolean(PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK_STORAGE_KEY, settings.PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK);
         }
         if (typeof settings.HIDE_TASKBAR_ICON === 'boolean') {
             patch.hideTaskbarIcon = settings.HIDE_TASKBAR_ICON;
@@ -1654,6 +1767,17 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
             text: i18n.t('notifications.' + (enable ? 'voiceInputPauseOn' : 'voiceInputPauseOff')),
         });
     },
+    handleTogglePreventDisplaySleepDuringPlayback: (enable) => {
+        setStoredBoolean(PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK_STORAGE_KEY, enable);
+        set({ preventDisplaySleepDuringPlayback: enable });
+        if (window.electron?.saveSettings) {
+            void window.electron.saveSettings('PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK', enable);
+        }
+        notify(get, {
+            type: 'info',
+            text: i18n.t('notifications.' + (enable ? 'preventDisplaySleepOn' : 'preventDisplaySleepOff')),
+        });
+    },
     handleToggleHideTaskbarIcon: (enable) => {
         setStoredBoolean(HIDE_TASKBAR_ICON_STORAGE_KEY, enable);
         set({ hideTaskbarIcon: enable });
@@ -1797,14 +1921,60 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
         setGlobalVisualizerFrameRate(frameRate);
         set({ visualizerFrameRate: frameRate });
     },
-    setDaylightPreference: (enabled) => {
+    // System updates are kept separate from the manual setter so a user click can disable auto-follow.
+    setDaylightPreferenceFromSystem: (enabled) => {
+        if (!get().followSystemTheme) {
+            return;
+        }
+
         setStoredBoolean('default_theme_daylight', enabled);
         set({ isDaylight: enabled });
+        if (typeof window !== 'undefined' && window.electron?.setNativeTheme) {
+            void window.electron.setNativeTheme('system');
+        }
+    },
+    setFollowSystemTheme: (enabled) => {
+        setStoredBoolean(FOLLOW_SYSTEM_THEME_STORAGE_KEY, enabled);
+        set({ followSystemTheme: enabled });
+
+        if (typeof window !== 'undefined' && window.electron?.setNativeTheme) {
+            void window.electron.setNativeTheme(enabled ? 'system' : (get().isDaylight ? 'light' : 'dark'));
+        }
+
+        if (enabled) {
+            const systemThemeIsDaylight = readSystemThemeIsDaylight();
+            if (systemThemeIsDaylight !== null) {
+                get().setDaylightPreferenceFromSystem(systemThemeIsDaylight);
+            }
+        }
+    },
+    setDaylightPreference: (enabled) => {
+        const wasFollowingSystem = get().followSystemTheme;
+        if (wasFollowingSystem) {
+            setStoredBoolean(FOLLOW_SYSTEM_THEME_STORAGE_KEY, false);
+        }
+        setStoredBoolean('default_theme_daylight', enabled);
+        set({ isDaylight: enabled, ...(wasFollowingSystem ? { followSystemTheme: false } : {}) });
         if (typeof window !== 'undefined' && window.electron?.setNativeTheme) {
             void window.electron.setNativeTheme(enabled ? 'light' : 'dark');
         }
     },
+    // Gate first-time Sonnet entry behind an explicit performance acknowledgement.
     handleSetVisualizerMode: (mode, options) => {
+        if (
+            mode === 'sonnet'
+            && get().visualizerMode !== 'sonnet'
+            && !get().sonnetPerformanceWarningDismissed
+            && !options?.skipSonnetWarning
+        ) {
+            set({
+                sonnetPerformanceWarningOpen: true,
+                sonnetPerformanceWarningDontShowAgain: false,
+                pendingVisualizerMode: mode,
+            });
+            return;
+        }
+
         if (typeof window !== 'undefined') {
             localStorage.setItem('visualizer_mode', mode);
         }
@@ -1817,6 +1987,32 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
                 }),
             });
         }
+    },
+    handleSetSonnetPerformanceWarningDontShowAgain: (enabled) => {
+        set({ sonnetPerformanceWarningDontShowAgain: enabled });
+    },
+    handleConfirmSonnetPerformanceWarning: () => {
+        const pendingMode = get().pendingVisualizerMode;
+        const dismissWarning = get().sonnetPerformanceWarningDontShowAgain;
+        if (dismissWarning) {
+            setStoredBoolean(SONNET_PERFORMANCE_WARNING_DISMISSED_STORAGE_KEY, true);
+        }
+        set({
+            sonnetPerformanceWarningOpen: false,
+            sonnetPerformanceWarningDontShowAgain: false,
+            sonnetPerformanceWarningDismissed: get().sonnetPerformanceWarningDismissed || dismissWarning,
+            pendingVisualizerMode: null,
+        });
+        if (pendingMode) {
+            get().handleSetVisualizerMode(pendingMode, { skipSonnetWarning: true });
+        }
+    },
+    handleCancelSonnetPerformanceWarning: () => {
+        set({
+            sonnetPerformanceWarningOpen: false,
+            sonnetPerformanceWarningDontShowAgain: false,
+            pendingVisualizerMode: null,
+        });
     },
     handleToggleRandomVisualizerModePerSong: (enable) => {
         setStoredBoolean('random_visualizer_mode_per_song', enable);
@@ -1969,6 +2165,52 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
         }
         set({ pendoloTuning: DEFAULT_PENDOLO_TUNING });
         notify(get, { type: 'info', text: i18n.t('notifications.pendoloReset') });
+    },
+    handleSetSonnetTuning: (patch: Partial<SonnetTuning>) => {
+        const prev = get().sonnetTuning;
+        const next: SonnetTuning = {
+            cameraIntensity: resolvePendoloNumber(patch.cameraIntensity, prev.cameraIntensity, 0, 2),
+            typographyMotion: resolvePendoloNumber(patch.typographyMotion, prev.typographyMotion, 0, 2),
+            mgDensity: resolvePendoloNumber(patch.mgDensity, prev.mgDensity, 0, 2),
+            showOnlyText: typeof patch.showOnlyText === 'boolean' ? patch.showOnlyText : prev.showOnlyText,
+            showGuide: typeof patch.showGuide === 'boolean' ? patch.showGuide : prev.showGuide,
+            showBackgroundMg: typeof patch.showBackgroundMg === 'boolean' ? patch.showBackgroundMg : prev.showBackgroundMg,
+            showFixedGeo: typeof patch.showFixedGeo === 'boolean' ? patch.showFixedGeo : prev.showFixedGeo,
+            showGiantDecorativeText: typeof patch.showGiantDecorativeText === 'boolean'
+                ? patch.showGiantDecorativeText
+                : prev.showGiantDecorativeText,
+            showBackgroundDecor: typeof patch.showBackgroundDecor === 'boolean'
+                ? patch.showBackgroundDecor
+                : prev.showBackgroundDecor,
+            enableTransitions: typeof patch.enableTransitions === 'boolean'
+                ? patch.enableTransitions
+                : prev.enableTransitions,
+            outerFrameMode: patch.outerFrameMode === 'none'
+                || patch.outerFrameMode === 'frame'
+                || patch.outerFrameMode === 'full'
+                ? patch.outerFrameMode
+                : prev.outerFrameMode,
+            textureResolution: resolvePendoloNumber(patch.textureResolution, prev.textureResolution, 0.5, 4),
+            postProcessEnabled: typeof patch.postProcessEnabled === 'boolean'
+                ? patch.postProcessEnabled
+                : prev.postProcessEnabled,
+            postProcessGrain: resolvePendoloNumber(patch.postProcessGrain, prev.postProcessGrain, 0, 1),
+            postProcessContrast: resolvePendoloNumber(patch.postProcessContrast, prev.postProcessContrast, 0, 1),
+            postProcessRgbShift: resolvePendoloNumber(patch.postProcessRgbShift, prev.postProcessRgbShift, 0, 1),
+            postProcessHalftone: resolvePendoloNumber(patch.postProcessHalftone, prev.postProcessHalftone, 0, 1),
+            postProcessVignette: resolvePendoloNumber(patch.postProcessVignette, prev.postProcessVignette, 0, 2),
+            postProcessLensDistortion: resolvePendoloNumber(patch.postProcessLensDistortion, prev.postProcessLensDistortion, 0, 2),
+            postProcessLensDispersion: resolvePendoloNumber(patch.postProcessLensDispersion, prev.postProcessLensDispersion, 0, 1),
+        };
+        if (typeof window !== 'undefined') localStorage.setItem('sonnet_tuning', JSON.stringify(next));
+        set({ sonnetTuning: next });
+    },
+    handleResetSonnetTuning: () => {
+        if (typeof window !== 'undefined') {
+            localStorage.setItem('sonnet_tuning', JSON.stringify(DEFAULT_SONNET_TUNING));
+        }
+        set({ sonnetTuning: DEFAULT_SONNET_TUNING });
+        notify(get, { type: 'info', text: i18n.t('notifications.sonnetReset') });
     },
     handleSetCappellaTuning: (patch) => {
         const requestedCustomWithoutPack = patch.emojiPackSource === 'custom' && get().storedCappellaEmojiPack.length === 0;
@@ -2471,6 +2713,13 @@ export const useSettingsUiStore = create<SettingsUiState>((set, get) => ({
             localStorage.removeItem('audio_output_device_id');
         }
     },
+    handleSetAudioEqualizerSettings: (settings) => {
+        const resolved = resolveAudioEqualizerSettings(settings);
+        writeStoredAudioEqualizerSettings(resolved);
+        set({ audioEqualizerSettings: resolved });
+    },
+    openAudioEqualizer: () => set({ isAudioEqualizerOpen: true }),
+    closeAudioEqualizer: () => set({ isAudioEqualizerOpen: false }),
     handleSetVolume: (val) => {
         if (typeof window !== 'undefined') {
             localStorage.setItem('player_volume', String(val));
@@ -2562,6 +2811,7 @@ export const selectSettingsUiSnapshot = (state: SettingsUiState) => ({
     disableVisualizerGeometricBackground: state.disableVisualizerGeometricBackground,
     minimizeToTray: state.minimizeToTray,
     voiceInputPauseEnabled: state.voiceInputPauseEnabled,
+    preventDisplaySleepDuringPlayback: state.preventDisplaySleepDuringPlayback,
     hideTaskbarIcon: state.hideTaskbarIcon,
     hideRemoteControlTaskbarIcon: state.hideRemoteControlTaskbarIcon,
     openPlayerOnLaunch: state.openPlayerOnLaunch,
@@ -2577,10 +2827,13 @@ export const selectSettingsUiSnapshot = (state: SettingsUiState) => ({
     urlBackgroundSelectedId: state.urlBackgroundSelectedId,
     visualizerFrameRate: state.visualizerFrameRate,
     isDaylight: state.isDaylight,
+    followSystemTheme: state.followSystemTheme,
     lastSeenGuideVersion: state.lastSeenGuideVersion,
     isUserGuideModalOpen: state.isUserGuideModalOpen,
     visualizerMode: state.visualizerMode,
     randomVisualizerModePerSong: state.randomVisualizerModePerSong,
+    sonnetPerformanceWarningOpen: state.sonnetPerformanceWarningOpen,
+    sonnetPerformanceWarningDontShowAgain: state.sonnetPerformanceWarningDontShowAgain,
     homeLayoutStyle: state.homeLayoutStyle,
     handleSetHomeLayoutStyle: state.handleSetHomeLayoutStyle,
     grid3dCardStyle: state.grid3dCardStyle,
@@ -2598,6 +2851,7 @@ export const selectSettingsUiSnapshot = (state: SettingsUiState) => ({
     latentBackgroundTuning: state.latentBackgroundTuning,
     monetTuning: state.monetTuning,
     pendoloTuning: state.pendoloTuning,
+    sonnetTuning: state.sonnetTuning,
     cappellaCustomEmojiImages: state.cappellaCustomEmojiImages,
     isLoadingCappellaCustomEmojiPack: state.isLoadingCappellaCustomEmojiPack,
     cappellaCustomAvatarImages: state.cappellaCustomAvatarImages,
@@ -2650,6 +2904,7 @@ export const selectSettingsUiSnapshot = (state: SettingsUiState) => ({
     handleToggleDisableVisualizerGeometricBackground: state.handleToggleDisableVisualizerGeometricBackground,
     handleToggleMinimizeToTray: state.handleToggleMinimizeToTray,
     handleToggleVoiceInputPause: state.handleToggleVoiceInputPause,
+    handleTogglePreventDisplaySleepDuringPlayback: state.handleTogglePreventDisplaySleepDuringPlayback,
     handleToggleHideTaskbarIcon: state.handleToggleHideTaskbarIcon,
     handleToggleHideRemoteControlTaskbarIcon: state.handleToggleHideRemoteControlTaskbarIcon,
     handleToggleOpenPlayerOnLaunch: state.handleToggleOpenPlayerOnLaunch,
@@ -2669,9 +2924,14 @@ export const selectSettingsUiSnapshot = (state: SettingsUiState) => ({
     handleSetUrlBackgroundList: state.handleSetUrlBackgroundList,
     handleSetVisualizerFrameRate: state.handleSetVisualizerFrameRate,
     setDaylightPreference: state.setDaylightPreference,
+    setDaylightPreferenceFromSystem: state.setDaylightPreferenceFromSystem,
+    setFollowSystemTheme: state.setFollowSystemTheme,
     setLastSeenGuideVersion: state.setLastSeenGuideVersion,
     setIsUserGuideModalOpen: state.setIsUserGuideModalOpen,
     handleSetVisualizerMode: state.handleSetVisualizerMode,
+    handleSetSonnetPerformanceWarningDontShowAgain: state.handleSetSonnetPerformanceWarningDontShowAgain,
+    handleConfirmSonnetPerformanceWarning: state.handleConfirmSonnetPerformanceWarning,
+    handleCancelSonnetPerformanceWarning: state.handleCancelSonnetPerformanceWarning,
     handleToggleRandomVisualizerModePerSong: state.handleToggleRandomVisualizerModePerSong,
     handleSetClassicTuning: state.handleSetClassicTuning,
     handleResetClassicTuning: state.handleResetClassicTuning,
@@ -2699,6 +2959,8 @@ export const selectSettingsUiSnapshot = (state: SettingsUiState) => ({
     handleResetMonetTuning: state.handleResetMonetTuning,
     handleSetPendoloTuning: state.handleSetPendoloTuning,
     handleResetPendoloTuning: state.handleResetPendoloTuning,
+    handleSetSonnetTuning: state.handleSetSonnetTuning,
+    handleResetSonnetTuning: state.handleResetSonnetTuning,
     handleUploadMonetBackgroundImage: state.handleUploadMonetBackgroundImage,
     handleClearMonetBackgroundImage: state.handleClearMonetBackgroundImage,
     handleUploadMonetPortraitImage: state.handleUploadMonetPortraitImage,
@@ -2733,5 +2995,8 @@ export const selectSettingsUiSnapshot = (state: SettingsUiState) => ({
 });
 
 if (typeof window !== 'undefined' && window.electron?.setNativeTheme) {
-    void window.electron.setNativeTheme(useSettingsUiStore.getState().isDaylight ? 'light' : 'dark');
+    const initialSettings = useSettingsUiStore.getState();
+    void window.electron.setNativeTheme(
+        initialSettings.followSystemTheme ? 'system' : (initialSettings.isDaylight ? 'light' : 'dark'),
+    );
 }

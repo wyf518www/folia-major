@@ -5,7 +5,7 @@
  * Handles URL expiration (1200s TTL) and re-prefetches on queue changes.
  */
 
-import { SongResult, LyricData, OnlineLyricsState, type LyricProviderSource } from '../types';
+import { ReplayGainInfo, SongResult, LyricData, OnlineLyricsState, type LyricProviderSource } from '../types';
 import { migrateLyricDataRenderHints } from '../utils/lyrics/renderHints';
 import { isPureMusicLyricText } from '../utils/lyrics/pureMusic';
 import { useSettingsUiStore } from '../stores/useSettingsUiStore';
@@ -16,7 +16,7 @@ import { getPlaybackSourceRef } from '../utils/appPlaybackGuards';
 import { omni } from './onlineMusic/omni';
 import { getSongResourceCacheKey } from './onlineMusic/resourceKeys';
 import { getSongCacheWithLegacyMigration, hasCachedSongAudio } from './onlineMusic/resourceCache';
-import { toSafeRemoteUrl } from '../utils/appPlaybackHelpers';
+import { toSafePlaybackUrl } from '../utils/appPlaybackHelpers';
 import { getProviderSongMetadata } from './onlineMusic/songMetadata';
 
 // Prefetch configuration
@@ -31,6 +31,7 @@ export interface PrefetchedSongData {
     audioUrl: string | null;
     audioUrlFetchedAt: number;
     audioUrlQuality: string | null; // Track which quality the URL was fetched for
+    replayGain?: ReplayGainInfo;
     lyrics: LyricData | null;
     lyricRaw: {
         mainLrc: string | null;
@@ -74,7 +75,7 @@ export const getPrefetchedData = (song: SongResult, requiredQuality?: AudioQuali
     if (!cached) return null;
 
     if (cached.audioUrl && cached.audioUrl !== 'CACHED_IN_DB') {
-        cached.audioUrl = toSafeRemoteUrl(cached.audioUrl) ?? null;
+        cached.audioUrl = toSafePlaybackUrl(cached.audioUrl) ?? null;
     }
 
     // Check if URL is expired
@@ -82,6 +83,7 @@ export const getPrefetchedData = (song: SongResult, requiredQuality?: AudioQuali
         console.log(`[Prefetch] URL expired for song ${songId}, will refetch`);
         cached.audioUrl = null;
         cached.audioUrlQuality = null;
+        cached.replayGain = undefined;
     }
 
     // Check if quality matches (if requiredQuality is specified)
@@ -90,6 +92,7 @@ export const getPrefetchedData = (song: SongResult, requiredQuality?: AudioQuali
         // Don't use cached URL, but keep other data (lyrics, cover)
         cached.audioUrl = null;
         cached.audioUrlQuality = null;
+        cached.replayGain = undefined;
     }
 
     return touchPrefetchCacheEntry(songKey, cached);
@@ -122,7 +125,7 @@ const prefetchSong = async (
     // Check if already prefetched with valid URL
     const existing = prefetchCache.get(songKey);
     if (existing?.audioUrl && existing.audioUrl !== 'CACHED_IN_DB') {
-        existing.audioUrl = toSafeRemoteUrl(existing.audioUrl) ?? null;
+        existing.audioUrl = toSafePlaybackUrl(existing.audioUrl) ?? null;
     }
     const currentSettings = useSettingsUiStore.getState();
     const lyricPreferenceMatches = !currentSettings.autoUseBestLyric
@@ -141,6 +144,7 @@ const prefetchSong = async (
         audioUrl: existing?.audioUrl && existing.audioUrlQuality === audioQuality && isUrlValid(existing.audioUrlFetchedAt) ? existing.audioUrl : null,
         audioUrlFetchedAt: existing?.audioUrlFetchedAt || 0,
         audioUrlQuality: existing?.audioUrlQuality || null,
+        replayGain: existing?.replayGain ?? song.replayGain,
         lyrics: existing?.lyrics || null,
         lyricRaw: existing?.lyricRaw || null,
         lyricPreferenceSource: existing?.lyricPreferenceSource || null,
@@ -157,11 +161,14 @@ const prefetchSong = async (
                 data.audioUrlFetchedAt = Date.now();
             } else if (!signal.aborted) {
                 const audioSource = await omni.getAudioSource(song, audioQuality);
-                const url = toSafeRemoteUrl(audioSource?.url) ?? null;
+                const url = toSafePlaybackUrl(audioSource?.url) ?? null;
                 if (url) {
                     data.audioUrl = url;
                     data.audioUrlFetchedAt = Date.now();
                     data.audioUrlQuality = audioQuality;
+                    data.replayGain = audioSource?.replayGain
+                        ? { ...data.replayGain, ...audioSource.replayGain }
+                        : data.replayGain;
                     console.log(`[Prefetch] Got audio URL for: ${song.name} (quality: ${audioQuality})`);
                 }
             }
@@ -213,9 +220,9 @@ const prefetchSong = async (
                         const bestMatch = await autoMatchBestLyric(song.name, artistName, metadata.durationMs, {
                             album: metadata.album?.name,
                             preferredSource: settings.preferredAlternativeLyricSource,
-                            ...(sourceRef.providerId === 'netease' || sourceRef.providerId === 'kugou'
+                            ...(sourceRef.providerId === 'netease' || sourceRef.providerId === 'kugou' || sourceRef.providerId === 'qq'
                                 ? { providerCandidate: {
-                                    providerId: sourceRef.providerId as 'netease' | 'kugou',
+                                    providerId: sourceRef.providerId as 'netease' | 'kugou' | 'qq',
                                     song,
                                     lyricsResult: {
                                         lyrics: parsedLyrics,
@@ -295,7 +302,8 @@ const prefetchSong = async (
 export const updatePrefetchedAudioUrl = (
     song: SongResult,
     audioUrl: string,
-    audioQuality: string
+    audioQuality: string,
+    replayGain?: ReplayGainInfo,
 ): void => {
     const songKey = getPrefetchSongKey(song);
     const existing = prefetchCache.get(songKey);
@@ -306,6 +314,9 @@ export const updatePrefetchedAudioUrl = (
         audioUrl,
         audioUrlFetchedAt: Date.now(),
         audioUrlQuality: audioQuality,
+        replayGain: replayGain
+            ? { ...song.replayGain, ...existing?.replayGain, ...replayGain }
+            : existing?.replayGain ?? song.replayGain,
         lyrics: existing?.lyrics || null,
         lyricRaw: existing?.lyricRaw || null,
         lyricPreferenceSource: existing?.lyricPreferenceSource || null,

@@ -4,6 +4,7 @@ import type {
     DualTheme,
     LyricData,
     NowPlayingConnectionStatus,
+    ReplayGainMode,
     StageSource,
     StageStatus,
 } from '../../../types';
@@ -11,6 +12,7 @@ import type { useThemeController } from '../../../hooks/useThemeController';
 import { type SettingsModalState, useSettingsUiStore } from '../../../stores/useSettingsUiStore';
 import type { ObsBrowserSourceStatus } from '../../../types/obsBrowserSource';
 import type { PlayerCapConnectionStatus } from '../../../types/playerCap';
+import type { LyricApiStatus } from '../../../types/lyricApi';
 
 // src/components/app/dialogs/buildSettingsDialogModel.ts
 
@@ -38,9 +40,13 @@ type BuildSettingsDialogModelParams = {
     playerCapConnectionStatus?: PlayerCapConnectionStatus;
     playerCapPlayers?: string[];
     onAudioOutputDeviceChange: (deviceId: string) => Promise<boolean> | boolean;
+    replayGainMode: ReplayGainMode;
+    onReplayGainModeChange: (mode: ReplayGainMode) => void;
     onToggleTransparentPlayerBackground: (enabled: boolean) => Promise<void> | void;
     obsBrowserSourceStatus?: ObsBrowserSourceStatus | null;
     refreshObsBrowserSourceStatus?: () => Promise<ObsBrowserSourceStatus>;
+    lyricApiStatus?: LyricApiStatus | null;
+    setLyricApiEnabled?: (enabled: boolean) => Promise<LyricApiStatus>;
 };
 
 // Builds the global settings dialog props without tying the modal to Home.
@@ -65,9 +71,13 @@ export const buildSettingsDialogModel = ({
     playerCapConnectionStatus,
     playerCapPlayers,
     onAudioOutputDeviceChange,
+    replayGainMode,
+    onReplayGainModeChange,
     onToggleTransparentPlayerBackground,
     obsBrowserSourceStatus,
     refreshObsBrowserSourceStatus,
+    lyricApiStatus,
+    setLyricApiEnabled,
 }: BuildSettingsDialogModelParams): SettingsDialogProps | null => {
     if (!state.isOpen) {
         return null;
@@ -97,6 +107,12 @@ export const buildSettingsDialogModel = ({
         playerCapConnectionStatus,
         playerCapPlayers,
         obsBrowserSourceStatus,
+        lyricApiStatus,
+        onToggleLyricApi: setLyricApiEnabled
+            ? async (enabled) => {
+                await setLyricApiEnabled(enabled);
+            }
+            : undefined,
         onToggleObsBrowserSource: async (enabled) => {
             const nextStatus = await window.electron?.setObsBrowserSourceEnabled?.(enabled);
             if (!nextStatus) {
@@ -110,6 +126,8 @@ export const buildSettingsDialogModel = ({
             }
         },
         onAudioOutputDeviceChange,
+        replayGainMode,
+        onReplayGainModeChange,
         onToggleTransparentPlayerBackground,
         initialTab: state.initialTab,
         initialSubview: state.initialSubview ?? null,

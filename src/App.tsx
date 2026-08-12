@@ -48,9 +48,11 @@ import { isNavidromeEnabled } from './services/navidromeService';
 import { useAppNavigation } from './hooks/useAppNavigation';
 import { useNeteaseLibrary } from './hooks/useNeteaseLibrary';
 import { useKugouLibrary } from './hooks/useKugouLibrary';
+import { useQqLibrary } from './hooks/useQqLibrary';
 import { useOnlineProviderPlatform } from './hooks/useOnlineProviderPlatform';
 import { useAppPreferences } from './hooks/useAppPreferences';
 import { useElectronPlaybackBridge } from './hooks/useElectronPlaybackBridge';
+import { useElectronDisplaySleepBlocker } from './hooks/useElectronDisplaySleepBlocker';
 import { useElectronNeteaseApiStatus } from './hooks/useElectronNeteaseApiStatus';
 import { useElectronVideoExportController } from './hooks/useElectronVideoExportController';
 import { useElectronWindowPlaybackHandoff } from './hooks/useElectronWindowPlaybackHandoff';
@@ -69,6 +71,7 @@ import { useLocalLibraryCatalog } from './hooks/useLocalLibraryCatalog';
 import { usePlaybackVisualizerBridge } from './hooks/usePlaybackVisualizerBridge';
 import { useRandomVisualizerMode } from './hooks/useRandomVisualizerMode';
 import { useObsBrowserSourcePublisher } from './hooks/useObsBrowserSourcePublisher';
+import { useLyricApiPublisher } from './hooks/useLyricApiPublisher';
 import { ObsBrowserSourceLyrics } from './components/obs/ObsBrowserSourceLyrics';
 import { useSessionRestoreController } from './hooks/useSessionRestoreController';
 import { useStagePlaybackController } from './hooks/useStagePlaybackController';
@@ -79,6 +82,7 @@ import { useThemeQuickEditorStore } from './stores/useThemeQuickEditorStore';
 import { resolveCommandPaletteSearchSource, resolveSearchSource, useSearchNavigationStore } from './stores/useSearchNavigationStore';
 import { useCollectionNavigationStore } from './stores/useCollectionNavigationStore';
 import { useSettingsUiStore } from './stores/useSettingsUiStore';
+import { useOnlineProviderAccountStore } from './stores/useOnlineProviderAccountStore';
 import { useShallow } from 'zustand/react/shallow';
 import { clampMediaVolume } from './utils/appPlaybackHelpers';
 import { getOnlineProviderIdForSong, isLocalPlaybackSong, isNavidromePlaybackSong, isStagePlaybackSong, resolveNavidromePlaybackCarrier } from './utils/appPlaybackGuards';
@@ -123,6 +127,7 @@ export default function App() {
     // UI State
     const [statusMsg, setStatusMsg] = useState<StatusMessage | null>(null);
     const [isPanelOpen, setIsPanelOpen] = useState(false);
+    const [isPlayerPanelGuideHotspotActive, setIsPlayerPanelGuideHotspotActive] = useState(false);
     useElectronNeteaseApiStatus(setStatusMsg, t);
 
     // Auto-close the player panel when leaving the player view
@@ -152,6 +157,7 @@ export default function App() {
         lastSeenGuideVersion,
         setLastSeenGuideVersion,
         setIsUserGuideModalOpen,
+        openAudioEqualizer,
     } = useSettingsUiStore(useShallow(state => ({
         closeSettings: state.closeSettings,
         isSettingsSubviewOpen: state.isSubSettingsViewOpen,
@@ -161,6 +167,7 @@ export default function App() {
         lastSeenGuideVersion: state.lastSeenGuideVersion,
         setLastSeenGuideVersion: state.setLastSeenGuideVersion,
         setIsUserGuideModalOpen: state.setIsUserGuideModalOpen,
+        openAudioEqualizer: state.openAudioEqualizer,
     })));
     const setThemeQuickEditorContext = useThemeQuickEditorStore(state => state.setContext);
     const openThemeQuickEditor = useThemeQuickEditorStore(state => state.openEditor);
@@ -324,6 +331,8 @@ export default function App() {
         isDaylight,
         visualizerMode,
         randomVisualizerModePerSong,
+        sonnetPerformanceWarningOpen,
+        sonnetPerformanceWarningDontShowAgain,
         classicTuning,
         cadenzaTuning,
         partitaTuning,
@@ -337,6 +346,7 @@ export default function App() {
         latentBackgroundTuning,
         monetTuning,
         pendoloTuning,
+        sonnetTuning,
         cappellaCustomEmojiImages,
         isLoadingCappellaCustomEmojiPack,
         cappellaCustomAvatarImages,
@@ -386,10 +396,15 @@ export default function App() {
         handleToggleOpenPlayerOnLaunch,
         voiceInputPauseEnabled,
         handleToggleVoiceInputPause,
+        preventDisplaySleepDuringPlayback,
+        handleTogglePreventDisplaySleepDuringPlayback,
         handleToggleMediaCache,
         handleSetBackgroundOpacity,
         setDaylightPreference,
         handleSetVisualizerMode,
+        handleSetSonnetPerformanceWarningDontShowAgain,
+        handleConfirmSonnetPerformanceWarning,
+        handleCancelSonnetPerformanceWarning,
         handleToggleRandomVisualizerModePerSong,
         handleSetVisualizerBackgroundMode,
         handleSetMonetBackgroundTuning,
@@ -427,6 +442,11 @@ export default function App() {
         handleToggleLoopMode,
     } = appPreferences;
 
+    useElectronDisplaySleepBlocker(
+        preventDisplaySleepDuringPlayback,
+        playerState === PlayerState.PLAYING,
+    );
+
     const visualizerTunings = useMemo(() => ({
         classic: classicTuning,
         cadenza: cadenzaTuning,
@@ -438,7 +458,8 @@ export default function App() {
         diorama: dioramaTuning,
         monet: monetTuning,
         pendolo: pendoloTuning,
-    }), [cadenzaTuning, cappellaTuning, classicTuning, claddaghTuning, dioramaTuning, fumeTuning, monetTuning, partitaTuning, pendoloTuning, tiltTuning]);
+        sonnet: sonnetTuning,
+    }), [cadenzaTuning, cappellaTuning, classicTuning, claddaghTuning, dioramaTuning, fumeTuning, monetTuning, partitaTuning, pendoloTuning, sonnetTuning, tiltTuning]);
 
     const showPlayerChromeVisibilityModeStatus = useCallback((mode: PlayerChromeVisibilityMode) => {
         setStatusMsg({
@@ -680,9 +701,13 @@ export default function App() {
         lastAudioRecoverySourceRef,
         currentOnlineAudioUrlFetchedAtRef,
         setAudioSrc,
+        setCurrentSong,
+        setPlayQueue,
+        persistLastPlaybackCache,
+        playQueue,
         onlineAudioUrlTtlMs: ONLINE_AUDIO_URL_TTL_MS,
         onlineAudioUrlRefreshBufferMs: ONLINE_AUDIO_URL_REFRESH_BUFFER_MS,
-    }), [audioQuality, audioSrc, audioRef, blobUrlRef, currentOnlineAudioUrlFetchedAtRef, currentSong, currentSongRef, lastAudioRecoverySourceRef, onlinePlaybackRecoveryRef, pendingResumeTimeRef, setAudioSrc, shouldAutoPlay]);
+    }), [audioQuality, audioSrc, audioRef, blobUrlRef, currentOnlineAudioUrlFetchedAtRef, currentSong, currentSongRef, lastAudioRecoverySourceRef, onlinePlaybackRecoveryRef, pendingResumeTimeRef, persistLastPlaybackCache, playQueue, setAudioSrc, setCurrentSong, setPlayQueue, shouldAutoPlay]);
 
     const getCoverUrl = useMemo(
         () => createCoverUrlResolver(cachedCoverUrl, currentSong),
@@ -808,6 +833,12 @@ export default function App() {
         }
     }, [currentView, isPanelOpen]);
 
+    useEffect(() => {
+        if (isPanelOpen) {
+            setIsPlayerPanelGuideHotspotActive(previous => previous ? false : previous);
+        }
+    }, [isPanelOpen]);
+
     const {
         isSearchOpen,
         searchQuery,
@@ -844,12 +875,26 @@ export default function App() {
         t,
     });
 
-    const { refresh: refreshKugouLibrary } = useKugouLibrary();
+    const {
+        refresh: refreshKugouLibrary,
+        logout: logoutKugouLibrary,
+        checkLoginStatus: checkKugouLoginStatus,
+    } = useKugouLibrary();
+    const {
+        refresh: refreshQqLibrary,
+        logout: logoutQqLibrary,
+    } = useQqLibrary();
     const [isProviderSyncing, setIsProviderSyncing] = useState(false);
     const onlineProviderRefreshers = useMemo(() => ({
         netease: refreshUserData,
         kugou: refreshKugouLibrary,
-    }), [refreshKugouLibrary, refreshUserData]);
+        qq: refreshQqLibrary,
+    }), [refreshKugouLibrary, refreshQqLibrary, refreshUserData]);
+    const onlineProviderLogouts = useMemo(() => ({
+        netease: handleLogout,
+        kugou: logoutKugouLibrary,
+        qq: logoutQqLibrary,
+    }), [handleLogout, logoutKugouLibrary, logoutQqLibrary]);
     const [providerSwitchPending, setProviderSwitchPending] = useState<{
         nextProviderId: OnlineProviderId;
         resolve: (confirmed: boolean) => void;
@@ -906,7 +951,7 @@ export default function App() {
             onClose: handleCancelProviderSwitch,
         };
     }, [handleCancelProviderSwitch, handleConfirmProviderSwitch, isDaylight, providerSwitchPending, t]);
-    const onlineProviderPlatform = useOnlineProviderPlatform(onlineProviderRefreshers, prepareOnlineProviderSwitch);
+    const onlineProviderPlatform = useOnlineProviderPlatform(onlineProviderRefreshers, prepareOnlineProviderSwitch, onlineProviderLogouts);
     const handleActiveProviderSyncData = useCallback(async () => {
         const providerId = onlineProviderPlatform.activeProviderId;
         if (providerId === 'netease') {
@@ -917,9 +962,13 @@ export default function App() {
         setIsProviderSyncing(true);
         try {
             const synced = await onlineProviderPlatform.refreshProvider(providerId);
+            const refreshedAccount = useOnlineProviderAccountStore.getState().accounts[providerId];
+            const authExpired = synced === false && refreshedAccount?.error === 'auth-required';
             setStatusMsg({
                 type: synced === false ? 'error' : 'success',
-                text: synced === false ? t('status.syncFailed') : t('status.dataSynced'),
+                text: synced === false
+                    ? t(authExpired ? 'status.loginExpired' : 'status.syncFailed')
+                    : t('status.dataSynced'),
             });
         } catch (error) {
             console.warn('[OmniSync] Provider data sync failed', { providerId, error });
@@ -949,7 +998,7 @@ export default function App() {
         }
 
         lastHomeProviderRefreshRef.current = { providerId, at: startedAt };
-        void refreshActiveProviderPlaylists().catch(error => {
+        void refreshActiveProviderPlaylists().catch(async error => {
             if (lastHomeProviderRefreshRef.current?.providerId === providerId
                 && lastHomeProviderRefreshRef.current.at === startedAt) {
                 lastHomeProviderRefreshRef.current = null;
@@ -958,8 +1007,16 @@ export default function App() {
                 providerId,
                 name: error instanceof Error ? error.name : 'Error',
             });
+            const account = useOnlineProviderAccountStore.getState().accounts[providerId];
+            if (providerId !== 'kugou' || !account?.user) return;
+
+            const user = await checkKugouLoginStatus();
+            const refreshedAccount = useOnlineProviderAccountStore.getState().accounts.kugou;
+            if (!user && refreshedAccount?.error === 'auth-required') {
+                setStatusMsg({ type: 'error', text: t('status.loginExpired') });
+            }
         });
-    }, [currentView, hasCollection, onlineProviderPlatform.activeProvider?.freshness, onlineProviderPlatform.activeProviderId, refreshActiveProviderPlaylists]);
+    }, [checkKugouLoginStatus, currentView, hasCollection, onlineProviderPlatform.activeProvider?.freshness, onlineProviderPlatform.activeProviderId, refreshActiveProviderPlaylists, setStatusMsg, t]);
 
     const {
         stageStatus,
@@ -1799,6 +1856,10 @@ export default function App() {
         useCoverColorBg,
         visualizerBackgroundMode,
     ]);
+    const obsBrowserSourceBackground = useMemo<VisualizerBackgroundConfig>(() => ({
+        ...visualizerBackgroundConfig,
+        transparent: isPlayerPageTransparent,
+    }), [isPlayerPageTransparent, visualizerBackgroundConfig]);
     const isSettingsModalOpen = settingsModalState.isOpen;
     const {
         obsBrowserSourceStatus,
@@ -1821,10 +1882,7 @@ export default function App() {
         isDaylight,
         visualizerMode,
         visualizerTunings,
-        background: {
-            ...visualizerBackgroundConfig,
-            transparent: isPlayerPageTransparent,
-        },
+        background: obsBrowserSourceBackground,
         lyricsFontScale,
         subtitleFontScale,
         visualizerOpacity,
@@ -1840,6 +1898,13 @@ export default function App() {
         cappellaCustomEmojiImages,
         cappellaCustomAvatarImages,
         monetPortraitImage,
+    });
+    const {
+        lyricApiStatus,
+        setLyricApiEnabled,
+    } = useLyricApiPublisher({
+        isElectronWindow,
+        lyrics,
     });
     const canGenerateAITheme = Boolean((lyrics?.lines.length ?? 0) > 0 || currentSong?.isPureMusic);
     const generateCurrentSongTheme = useCallback(() => {
@@ -1911,6 +1976,8 @@ export default function App() {
         submitSearch,
         togglePlay,
         toggleLoop,
+        onReplayGainModeChange: handleChangeReplayGainMode,
+        openAudioEqualizer,
         handleNextTrack,
         handlePrevTrack,
         shuffleQueue,
@@ -1960,6 +2027,10 @@ export default function App() {
         toggleVoiceInputPause: () => {
             handleToggleVoiceInputPause(!voiceInputPauseEnabled);
         },
+        preventDisplaySleepDuringPlayback,
+        togglePreventDisplaySleepDuringPlayback: () => {
+            handleTogglePreventDisplaySleepDuringPlayback(!preventDisplaySleepDuringPlayback);
+        },
         setAppLanguagePreference: handleSetAppLanguagePreference,
         runAutoMatchBestLyric: handleAutoMatchBestLyricForCurrentSong,
         setIsUserGuideModalOpen,
@@ -2003,11 +2074,15 @@ export default function App() {
         toggleMainWindowAlwaysOnTop,
         toggleLoop,
         togglePlay,
+        handleChangeReplayGainMode,
+        openAudioEqualizer,
         transparentPlayerBackground,
         toggleTransparentModeWithHandoff,
         toggleDaylightMode,
         voiceInputPauseEnabled,
         handleToggleVoiceInputPause,
+        preventDisplaySleepDuringPlayback,
+        handleTogglePreventDisplaySleepDuringPlayback,
 
         subtitleContentMode,
         subtitleOverlayBackground,
@@ -2484,6 +2559,7 @@ export default function App() {
         handleSetVolume,
         handleToggleMute,
         showOpenPanelCloseButton,
+        isPanelGuideHotspotActive: isPlayerPanelGuideHotspotActive,
         hideToggleButton: isPlayerChromeHidden || shouldHidePlayerRightPanelButton,
         activePlaybackContext,
         isNowPlayingControlDisabled,
@@ -2667,6 +2743,7 @@ export default function App() {
         isMuted,
         isNowPlayingControlDisabled,
         isPanelOpen,
+        isPlayerPanelGuideHotspotActive,
         isActiveProviderSyncing,
         likedSongIds,
         onlineProviderPlatform.providers,
@@ -2812,7 +2889,11 @@ export default function App() {
         playerCapPlayers,
         obsBrowserSourceStatus,
         refreshObsBrowserSourceStatus,
+        lyricApiStatus,
+        setLyricApiEnabled,
         onAudioOutputDeviceChange: handleAudioOutputDeviceChange,
+        replayGainMode,
+        onReplayGainModeChange: handleChangeReplayGainMode,
         onToggleTransparentPlayerBackground: toggleTransparentModeWithHandoff,
     }), [
         activePlaybackContext,
@@ -2821,6 +2902,7 @@ export default function App() {
         closeSettings,
         currentSong?.name,
         handleAudioOutputDeviceChange,
+        handleChangeReplayGainMode,
         handleSaveLyricFilterPattern,
         handleToggleNavidromeEnabled,
         leaveStagePlayback,
@@ -2831,6 +2913,9 @@ export default function App() {
         playerCapPlayers,
         obsBrowserSourceStatus,
         refreshObsBrowserSourceStatus,
+        lyricApiStatus,
+        setLyricApiEnabled,
+        replayGainMode,
         settingsModalState,
         stageSource,
         stageStatus,
@@ -2857,6 +2942,11 @@ export default function App() {
         handleUnavailableReplacementConfirm,
         settingsDialog,
         providerSwitchConfirmDialog,
+        sonnetPerformanceWarningOpen,
+        sonnetPerformanceWarningDontShowAgain,
+        handleSetSonnetPerformanceWarningDontShowAgain,
+        handleConfirmSonnetPerformanceWarning,
+        handleCancelSonnetPerformanceWarning,
     }), [
         currentSong,
         handleLyricMatchComplete,
@@ -2867,6 +2957,11 @@ export default function App() {
         localSongs,
         pendingUnavailableReplacement,
         providerSwitchConfirmDialog,
+        sonnetPerformanceWarningOpen,
+        sonnetPerformanceWarningDontShowAgain,
+        handleSetSonnetPerformanceWarningDontShowAgain,
+        handleConfirmSonnetPerformanceWarning,
+        handleCancelSonnetPerformanceWarning,
         setPendingUnavailableReplacement,
         setShowLyricMatchModal,
         setShowNaviLyricMatchModal,
@@ -2945,6 +3040,8 @@ export default function App() {
                     currentTime.set(e.currentTarget.currentTime);
                     setupAudioAnalyzer();
                     playbackAutoSkipCountRef.current = 0;
+                    // The source plays, so a later TTL refresh of the same media is legitimate again.
+                    lastAudioRecoverySourceRef.current = null;
                     setPlayerState(PlayerState.PLAYING);
                 }}
                 onPause={(e) => {
@@ -3172,7 +3269,9 @@ export default function App() {
                         monetPortraitImage={monetPortraitImage}
                         onLyricLineSeek={['monet', 'pendolo'].includes(visualizerMode) ? handleMonetLyricLineSeek : undefined}
                         onBack={navigateBackFromPlayer}
-                        alwaysShowBackButton={alwaysShowPlayerBackButton}
+                        isPanelOpen={isPanelOpen}
+                        alwaysShowBackButton={alwaysShowPlayerBackButton || isPanelOpen}
+                        onPlayerPanelGuideHotspotChange={setIsPlayerPanelGuideHotspotActive}
                     />
                 )}
             </div>

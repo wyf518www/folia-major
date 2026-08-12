@@ -5,7 +5,7 @@ import VisualizerRenderer from '../visualizer/VisualizerRenderer';
 import { PlayerState } from '../../types';
 import type { ObsBrowserSourceAudio, ObsBrowserSourceClock, ObsBrowserSourceConfig } from '../../types/obsBrowserSource';
 import { findLatestActiveLineIndex } from '../../utils/appPlaybackHelpers';
-import { resolveObsBrowserSourceClockTime } from '../../utils/obsBrowserSource';
+import { buildObsBrowserSourceConfigSignature, resolveObsBrowserSourceClockTime } from '../../utils/obsBrowserSource';
 import QueueViewerOverlay from '../app/overlays/queue-viewer/QueueViewerOverlay';
 
 // src/components/obs/ObsBrowserSourceApp.tsx
@@ -35,6 +35,7 @@ const ObsBrowserSourceApp: React.FC = () => {
     const currentLineIndexRef = useRef(-1);
     const clockRef = useRef<ObsBrowserSourceClock | null>(null);
     const configRef = useRef<ObsBrowserSourceConfig | null>(null);
+    const configSignatureRef = useRef<string | null>(null);
     const currentTime = useMotionValue(0);
     const audioPower = useMotionValue(0);
     const bass = useMotionValue(0);
@@ -117,6 +118,9 @@ const ObsBrowserSourceApp: React.FC = () => {
         eventSource.onerror = () => setConnected(false);
         eventSource.addEventListener('config', event => {
             const nextConfig = JSON.parse((event as MessageEvent).data) as ObsBrowserSourceConfig;
+            const nextSignature = buildObsBrowserSourceConfigSignature(nextConfig);
+            if (nextSignature === configSignatureRef.current) return;
+            configSignatureRef.current = nextSignature;
             setConfig(nextConfig);
         });
         eventSource.addEventListener('clock', event => {
@@ -206,7 +210,7 @@ const ObsBrowserSourceApp: React.FC = () => {
                 background={config.background}
                 lyricsFontScale={config.lyricsFontScale}
                 subtitleOverlayOpacity={config.subtitleOverlayOpacity}
-                subtitleOverlayBackground={config.subtitleOverlayBackground ?? false}
+                subtitleOverlayBackground={config.subtitleOverlayBackground ?? true}
                 isPlayerChromeHidden={true}
                 hideTranslationSubtitle={config.hideTranslationSubtitle}
                 showSubtitleTranslation={config.showSubtitleTranslation ?? true}

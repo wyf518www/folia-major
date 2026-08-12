@@ -18,6 +18,9 @@ import type { OnlineLyricsState } from '../types';
 import type { AudioQualityPreference } from '../types/onlineMusic';
 import type { ThemeSourceModel } from '../hooks/themeControllerState';
 import { getPlaybackSourceRef, getPlaybackSongSource, hasMixedPlaybackSources } from '../utils/appPlaybackGuards';
+import { omni } from '../services/onlineMusic/omni';
+
+const TOUCH_GUIDE_DISPLAY_MS = 1400;
 
 export type PanelTab = 'cover' | 'controls' | 'queue' | 'account' | 'local' | 'navi' | 'onlineLyrics';
 
@@ -75,6 +78,7 @@ type UnifiedPanelPlaybackProps = {
     onVolumeChange: (val: number) => void;
     onToggleMute: () => void;
     showOpenPanelCloseButton: boolean;
+    isPanelGuideHotspotActive?: boolean;
     hideToggleButton?: boolean;
     isStageContext?: boolean;
     playbackControlsDisabled?: boolean;
@@ -191,6 +195,7 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
         onVolumeChange,
         onToggleMute,
         showOpenPanelCloseButton,
+        isPanelGuideHotspotActive = false,
         hideToggleButton = false,
         isStageContext = false,
         playbackControlsDisabled = false,
@@ -235,6 +240,7 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
     const [navidromePlaylists, setNavidromePlaylists] = React.useState<Array<{ id: string; name: string; description?: string; }>>([]);
     const [showGuideLine, setShowGuideLine] = React.useState(false);
     const [isDragging, setIsDragging] = React.useState(false);
+    const guideHideTimeoutRef = React.useRef<number | null>(null);
 
     const isStage = isStageContext || Boolean(currentSong && (currentSong as any).isStage === true);
     const isNavidrome = currentSong && (currentSong as any).isNavidrome === true;
@@ -243,10 +249,25 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
     const isOnline = playbackSourceRef?.kind === 'online';
     const canCreateLocalPlaylist = isLocal;
     const canCreateNavidromePlaylist = isNavidrome;
+    const onlineProviderLabel = playbackSourceRef?.kind === 'online'
+        ? omni.getProviderLabel(playbackSourceRef.providerId)
+        : '';
+    const canLikeOnlineSong = Boolean(currentSong && isOnline && omni.canLikeSong(currentSong));
+    const likeDisabledReason = playbackControlsDisabled || isStage
+        ? t('status.stageLikeUnavailable')
+        : (isOnline && !canLikeOnlineSong
+            ? t('status.providerLikeUnavailable', { provider: onlineProviderLabel })
+            : undefined);
+    const likeDisabled = !currentSong || Boolean(likeDisabledReason);
+    const canAddOnlineSongToPlaylist = Boolean(currentSong && isOnline && omni.canAddSongToPlaylist(currentSong));
+    const showAddToPlaylistAction = Boolean(currentSong && !isStage && (isLocal || isOnline || isNavidrome));
     const canAddCurrentSongToPlaylist =
         (isLocal && (localPlaylists.length > 0 || canCreateLocalPlaylist))
-        || (isOnline && onlinePlaylists.length > 0)
+        || (isOnline && canAddOnlineSongToPlaylist && onlinePlaylists.length > 0)
         || (isNavidrome && (navidromePlaylists.length > 0 || canCreateNavidromePlaylist));
+    const addToPlaylistDisabledReason = isOnline && !canAddOnlineSongToPlaylist
+        ? t('status.providerPlaylistMutationUnavailable', { provider: onlineProviderLabel })
+        : (!canAddCurrentSongToPlaylist ? t('localMusic.noPlaylistsFound') : undefined);
     const supportsHover = typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     const refreshNavidromePlaylists = React.useCallback(async () => {
         const { getNavidromeConfig, navidromeApi } = await import('../services/navidromeService');
@@ -338,12 +359,13 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
     const placeholderBg = isDaylight ? 'bg-stone-200' : 'bg-zinc-900';
     const activeTabBg = isDaylight ? 'bg-black/10' : 'bg-white/10';
     const tabSwitcherBg = isDaylight ? 'bg-black/5' : 'bg-white/5';
-    const toggleButtonMotionClass = (isOpen || showGuideLine || isDragging)
+    const canSlideOpenCommandPalette = !isOpen && Boolean(onOpenCommandPalette);
+    const isGuideLineVisible = canSlideOpenCommandPalette && (showGuideLine || isPanelGuideHotspotActive);
+    const toggleButtonMotionClass = (isOpen || isGuideLineVisible || isDragging)
         ? 'translate-x-0 opacity-100'
         : supportsHover
             ? 'translate-x-1/2 opacity-60 group-hover:translate-x-0 group-hover:opacity-100 md:translate-x-0 md:opacity-100 md:hover:scale-105'
             : 'translate-x-1/2 opacity-60';
-    const canSlideOpenCommandPalette = !isOpen && Boolean(onOpenCommandPalette);
     const setCommandDestinationFeedback = (progress: number) => {
         const iconContainer = trackEndIconRef.current;
         if (!iconContainer) {
@@ -558,6 +580,25 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
             setShowGuideLine(false);
         }
     };
+    const handleToggleHotspotPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.pointerType !== 'touch' || !canSlideOpenCommandPalette) {
+            return;
+        }
+
+        if (event.target instanceof Node && toggleButtonRef.current?.contains(event.target)) {
+            return;
+        }
+
+        if (guideHideTimeoutRef.current !== null) {
+            window.clearTimeout(guideHideTimeoutRef.current);
+        }
+
+        setShowGuideLine(true);
+        guideHideTimeoutRef.current = window.setTimeout(() => {
+            guideHideTimeoutRef.current = null;
+            setShowGuideLine(false);
+        }, TOUCH_GUIDE_DISPLAY_MS);
+    };
     const clearToggleButtonGesture = () => {
         commandSlideRef.current = null;
         resetToggleButtonDragFeedback();
@@ -592,6 +633,12 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
             setIsCreatePlaylistOpen(false);
         }
     }, [isOpen]);
+
+    React.useEffect(() => () => {
+        if (guideHideTimeoutRef.current !== null) {
+            window.clearTimeout(guideHideTimeoutRef.current);
+        }
+    }, []);
 
     React.useEffect(() => {
         setIsCoverActionsVisible(false);
@@ -703,21 +750,27 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                                         </button>
                                     </div>
 
-                                    {canAddCurrentSongToPlaylist && (
-                                        <div className={`absolute right-3 bottom-3 transition-all duration-200 ${
+                                    {showAddToPlaylistAction && (
+                                        <div
+                                            title={addToPlaylistDisabledReason || t('localMusic.addToPlaylist')}
+                                            className={`absolute right-3 bottom-3 transition-all duration-200 ${
                                             supportsHover
                                                 ? 'pointer-events-none group-hover:pointer-events-auto opacity-0 group-hover:opacity-100 translate-x-3 translate-y-3 group-hover:translate-x-0 group-hover:translate-y-0'
                                                 : `${isCoverActionsVisible ? 'pointer-events-auto opacity-100 translate-x-0 translate-y-0' : 'pointer-events-none opacity-0 translate-x-3 translate-y-3'}`
-                                        }`}>
+                                        }`}
+                                        >
                                             <button
                                                 type="button"
                                                 onClick={(event) => {
                                                     event.stopPropagation();
+                                                    if (!canAddCurrentSongToPlaylist) return;
                                                     setIsCoverActionsVisible(false);
                                                     setIsPlaylistPickerOpen(true);
                                                 }}
-                                                className="w-11 h-11 rounded-full border border-white/15 bg-black/25 text-white/90 backdrop-blur-md flex items-center justify-center transition-all hover:bg-black/40 hover:text-white"
-                                                title={t('localMusic.addToPlaylist')}
+                                                disabled={!canAddCurrentSongToPlaylist}
+                                                className="w-11 h-11 rounded-full border border-white/15 bg-black/25 text-white/90 backdrop-blur-md flex items-center justify-center transition-all hover:bg-black/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-black/25"
+                                                title={addToPlaylistDisabledReason || t('localMusic.addToPlaylist')}
+                                                aria-label={addToPlaylistDisabledReason || t('localMusic.addToPlaylist')}
                                             >
                                                 <Star size={18} />
                                             </button>
@@ -782,6 +835,8 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                                             onToggleLoop={onToggleLoop}
                                             onLike={onLike}
                                             isLiked={isLiked}
+                                            likeDisabled={likeDisabled}
+                                            likeDisabledReason={likeDisabledReason}
                                             onGenerateAITheme={onGenerateAITheme}
                                             isGeneratingTheme={isGeneratingTheme}
                                             canGenerateAITheme={canGenerateAITheme}
@@ -818,6 +873,8 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                                                 onTrash={onFmTrash}
                                                 onLike={onLike}
                                                 isLiked={isLiked}
+                                                likeDisabled={likeDisabled}
+                                                likeDisabledReason={likeDisabledReason}
                                                 isDaylight={isDaylight}
                                                 primaryColor={theme.primaryColor}
                                             />
@@ -904,6 +961,8 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                                             onClearOnlineLyricsState={onClearOnlineLyricsState}
                                             lyricTimelineOffsetMs={lyricTimelineOffsetMs}
                                             onLyricTimelineOffsetChange={onLyricTimelineOffsetChange}
+                                            replayGainMode={replayGainMode}
+                                            onChangeReplayGainMode={onChangeReplayGainMode}
                                             isDaylight={isDaylight}
                                         />
                                     )}
@@ -981,6 +1040,9 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                         }
                         transition={{ duration: 0.24, ease: 'easeOut' }}
                         className="pointer-events-auto fixed bottom-8 right-0 z-[60] pr-4 md:pr-8 group w-20 flex justify-end"
+                        onMouseEnter={handleToggleButtonMouseEnter}
+                        onMouseLeave={handleToggleButtonMouseLeave}
+                        onPointerDown={handleToggleHotspotPointerDown}
                     >
                         {/* Wrapper for both track and button to guarantee perfect alignment across browsers */}
                         <div className={`relative w-12 h-12 transition-all duration-300 transform ${toggleButtonMotionClass}`}>
@@ -991,7 +1053,7 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                                     transition: 'opacity 200ms ease-out',
                                 }}
                                 className={`absolute right-0 top-0 h-12 rounded-full border pointer-events-none z-0 ${
-                                    showGuideLine || isDragging
+                                    isGuideLineVisible || isDragging
                                         ? 'opacity-100'
                                         : 'opacity-0'
                                 } ${
@@ -1003,14 +1065,14 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                                 {/* Semi-transparent command icon at the left end of the track */}
                                 <motion.div 
                                     className="absolute left-3.5 top-[17px] w-3.5 h-3.5 pointer-events-none flex items-center justify-center"
-                                    animate={showGuideLine ? {
+                                    animate={isGuideLineVisible ? {
                                         x: [0, -4, 0],
                                         opacity: [0.45, 0.85, 0.45],
                                     } : {
                                         x: 0,
                                         opacity: 0.45,
                                     }}
-                                    transition={showGuideLine ? {
+                                    transition={isGuideLineVisible ? {
                                         duration: 1.5,
                                         repeat: Infinity,
                                         ease: "easeInOut",
@@ -1046,8 +1108,6 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                                 onPointerMove={handleToggleButtonPointerMove}
                                 onPointerUp={clearToggleButtonGesture}
                                 onPointerCancel={clearToggleButtonGesture}
-                                onMouseEnter={handleToggleButtonMouseEnter}
-                                onMouseLeave={handleToggleButtonMouseLeave}
                                 onClick={handleToggleButtonClick}
                                 style={{ touchAction: canSlideOpenCommandPalette ? 'none' : undefined }}
                                 className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-300 shadow-lg backdrop-blur-md transform

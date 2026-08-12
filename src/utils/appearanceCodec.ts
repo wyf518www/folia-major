@@ -6,6 +6,7 @@ import {
     DEFAULT_MONET_TUNING,
     DEFAULT_NOMAND_BACKGROUND_TUNING,
     DEFAULT_PENDOLO_TUNING,
+    DEFAULT_SONNET_TUNING,
     type DualTheme,
     type Theme,
 } from '../types';
@@ -317,6 +318,51 @@ const decompressPendolo = (o: any): any => ({
     enableLineGlow: o.elg !== undefined ? o.elg : DEFAULT_PENDOLO_TUNING.enableLineGlow,
 });
 
+const compressSonnet = (t: any): any => ({
+    ci: t.cameraIntensity,
+    tm: t.typographyMotion,
+    md: t.mgDensity,
+    sot: t.showOnlyText,
+    sg: t.showGuide,
+    sbm: t.showBackgroundMg,
+    sfg: t.showFixedGeo,
+    sgdt: t.showGiantDecorativeText,
+    sbd: t.showBackgroundDecor,
+    et: t.enableTransitions,
+    ofm: t.outerFrameMode,
+    tr: t.textureResolution,
+    ppe: t.postProcessEnabled,
+    ppg: t.postProcessGrain,
+    ppc: t.postProcessContrast,
+    ppr: t.postProcessRgbShift,
+    pph: t.postProcessHalftone,
+    ppv: t.postProcessVignette,
+    ppld: t.postProcessLensDistortion,
+    pplx: t.postProcessLensDispersion,
+});
+const decompressSonnet = (o: any): any => ({
+    cameraIntensity: o.ci !== undefined ? o.ci : DEFAULT_SONNET_TUNING.cameraIntensity,
+    typographyMotion: o.tm !== undefined ? o.tm : DEFAULT_SONNET_TUNING.typographyMotion,
+    mgDensity: o.md !== undefined ? o.md : DEFAULT_SONNET_TUNING.mgDensity,
+    showOnlyText: o.sot !== undefined ? o.sot : DEFAULT_SONNET_TUNING.showOnlyText,
+    showGuide: o.sg !== undefined ? o.sg : DEFAULT_SONNET_TUNING.showGuide,
+    showBackgroundMg: o.sbm !== undefined ? o.sbm : DEFAULT_SONNET_TUNING.showBackgroundMg,
+    showFixedGeo: o.sfg !== undefined ? o.sfg : DEFAULT_SONNET_TUNING.showFixedGeo,
+    showGiantDecorativeText: o.sgdt !== undefined ? o.sgdt : DEFAULT_SONNET_TUNING.showGiantDecorativeText,
+    showBackgroundDecor: o.sbd !== undefined ? o.sbd : DEFAULT_SONNET_TUNING.showBackgroundDecor,
+    enableTransitions: o.et !== undefined ? o.et : DEFAULT_SONNET_TUNING.enableTransitions,
+    outerFrameMode: o.ofm !== undefined ? o.ofm : DEFAULT_SONNET_TUNING.outerFrameMode,
+    textureResolution: o.tr !== undefined ? o.tr : DEFAULT_SONNET_TUNING.textureResolution,
+    postProcessEnabled: o.ppe !== undefined ? o.ppe : DEFAULT_SONNET_TUNING.postProcessEnabled,
+    postProcessGrain: o.ppg !== undefined ? o.ppg : DEFAULT_SONNET_TUNING.postProcessGrain,
+    postProcessContrast: o.ppc !== undefined ? o.ppc : DEFAULT_SONNET_TUNING.postProcessContrast,
+    postProcessRgbShift: o.ppr !== undefined ? o.ppr : DEFAULT_SONNET_TUNING.postProcessRgbShift,
+    postProcessHalftone: o.pph !== undefined ? o.pph : DEFAULT_SONNET_TUNING.postProcessHalftone,
+    postProcessVignette: o.ppv !== undefined ? o.ppv : DEFAULT_SONNET_TUNING.postProcessVignette,
+    postProcessLensDistortion: o.ppld !== undefined ? o.ppld : DEFAULT_SONNET_TUNING.postProcessLensDistortion,
+    postProcessLensDispersion: o.pplx !== undefined ? o.pplx : DEFAULT_SONNET_TUNING.postProcessLensDispersion,
+});
+
 export const compressConfig = (config: any): string => {
     const minified: any = {};
     if (config.theme) {
@@ -362,10 +408,12 @@ export const compressConfig = (config: any): string => {
     if (config.latentBackgroundTuning) minified.lbt = compressLatentBackground(config.latentBackgroundTuning);
     if (config.monetTuning) minified.mt = compressMonet(config.monetTuning);
     if (config.pendoloTuning) minified.pdt = compressPendolo(config.pendoloTuning);
+    if (config.sonnetTuning) minified.snt = compressSonnet(config.sonnetTuning);
     if (config.urlBackgroundList) minified.ubl = config.urlBackgroundList;
     if (config.urlBackgroundSelectedId) minified.ubid = config.urlBackgroundSelectedId;
     if (config.songThemeAutoSwitchEnabled !== undefined) minified.stas = config.songThemeAutoSwitchEnabled;
     if (config.songThemeAutoGenerateEnabled !== undefined) minified.stag = config.songThemeAutoGenerateEnabled;
+    if (config.followSystemTheme !== undefined) minified.fst = config.followSystemTheme;
 
     const jsonStr = JSON.stringify(minified);
     const bytes = new TextEncoder().encode(jsonStr);
@@ -411,7 +459,9 @@ export const decompressConfig = (str: string): any => {
         || parsed.sfw !== undefined
         || parsed.lff !== undefined
         || parsed.sfi !== undefined
-        || parsed.pdt !== undefined;
+        || parsed.pdt !== undefined
+        || parsed.snt !== undefined
+        || parsed.fst !== undefined;
     if (isMinified) {
         const decompressed: any = {};
         if (parsed.t) {
@@ -457,10 +507,12 @@ export const decompressConfig = (str: string): any => {
         if (parsed.lbt) decompressed.latentBackgroundTuning = decompressLatentBackground(parsed.lbt);
         if (parsed.mt) decompressed.monetTuning = decompressMonet(parsed.mt);
         if (parsed.pdt) decompressed.pendoloTuning = decompressPendolo(parsed.pdt);
+        if (parsed.snt) decompressed.sonnetTuning = decompressSonnet(parsed.snt);
         if (parsed.ubl) decompressed.urlBackgroundList = parsed.ubl;
         if (parsed.ubid) decompressed.urlBackgroundSelectedId = parsed.ubid;
         if (parsed.stas !== undefined) decompressed.songThemeAutoSwitchEnabled = parsed.stas;
         if (parsed.stag !== undefined) decompressed.songThemeAutoGenerateEnabled = parsed.stag;
+        if (parsed.fst !== undefined) decompressed.followSystemTheme = parsed.fst;
 
         return decompressed;
     } else {
@@ -474,9 +526,9 @@ export const decompressConfig = (str: string): any => {
             'subtitleFontFallbackFamilies', 'visualizerTunings', 'classicTuning',
             'cadenzaTuning', 'partitaTuning', 'fumeTuning', 'claddaghTuning', 'cappellaTuning',
             'tiltTuning', 'dioramaTuning', 'monetBackgroundTuning', 'nomandBackgroundTuning', 'latentBackgroundTuning', 'monetTuning',
-            'pendoloTuning',
+            'pendoloTuning', 'sonnetTuning',
             'urlBackgroundList', 'urlBackgroundSelectedId',
-            'songThemeAutoSwitchEnabled', 'songThemeAutoGenerateEnabled',
+            'songThemeAutoSwitchEnabled', 'songThemeAutoGenerateEnabled', 'followSystemTheme',
         ];
         const hasValidKey = validKeys.some(k => parsed[k] !== undefined);
         if (!hasValidKey) {

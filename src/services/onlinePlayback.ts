@@ -1,4 +1,4 @@
-import { LyricData, OnlineLyricsState, SongResult } from '../types';
+import { LyricData, OnlineLyricsState, ReplayGainInfo, SongResult } from '../types';
 import { saveToCache } from './db';
 import { PrefetchedSongData, isUrlValid, updatePrefetchedAudioUrl } from './prefetchService';
 import { isPureMusicLyricText } from '../utils/lyrics/pureMusic';
@@ -11,7 +11,7 @@ import type { AudioQualityPreference, MediaId } from '../types/onlineMusic';
 import { omni } from './onlineMusic/omni';
 import { getSongResourceCacheKey } from './onlineMusic/resourceKeys';
 import { getCachedSongAudioBlob, getSongCacheWithLegacyMigration } from './onlineMusic/resourceCache';
-import { toSafeRemoteUrl } from '../utils/appPlaybackHelpers';
+import { toSafePlaybackUrl } from '../utils/appPlaybackHelpers';
 import { getProviderSongMetadata } from './onlineMusic/songMetadata';
 
 export async function loadOnlineSongAudioSource(
@@ -19,18 +19,28 @@ export async function loadOnlineSongAudioSource(
     audioQuality: AudioQualityPreference,
     prefetched: PrefetchedSongData | null
 ): Promise<
-    | { kind: 'ok'; audioSrc: string; blobUrl?: string }
+    | { kind: 'ok'; audioSrc: string; blobUrl?: string; replayGain?: ReplayGainInfo }
     | { kind: 'unavailable' }
 > {
-    const audioCacheKey = getSongResourceCacheKey('audio', song);
     const cachedAudioBlob = await getCachedSongAudioBlob(song);
     if (cachedAudioBlob) {
         const blobUrl = createSafeObjectUrl(cachedAudioBlob);
-        if (blobUrl) return { kind: 'ok', audioSrc: blobUrl, blobUrl };
+        if (blobUrl) {
+            return {
+                kind: 'ok',
+                audioSrc: blobUrl,
+                blobUrl,
+                replayGain: song.replayGain ?? prefetched?.replayGain,
+            };
+        }
     }
 
     if (prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB' && isUrlValid(prefetched.audioUrlFetchedAt)) {
-        return { kind: 'ok', audioSrc: prefetched.audioUrl };
+        return {
+            kind: 'ok',
+            audioSrc: prefetched.audioUrl,
+            replayGain: song.replayGain ?? prefetched.replayGain,
+        };
     }
 
     let source = null;
@@ -40,14 +50,22 @@ export async function loadOnlineSongAudioSource(
         console.warn('[OnlinePlayback] Provider audio source is temporarily unavailable', error);
         return { kind: 'unavailable' };
     }
-    const url = toSafeRemoteUrl(source?.url);
+    const url = toSafePlaybackUrl(source?.url);
     if (!url) {
         return { kind: 'unavailable' };
     }
 
-    updatePrefetchedAudioUrl(song, url, audioQuality);
-    return { kind: 'ok', audioSrc: url };
+    const replayGain = applyOnlineAudioSourceMetadata(song, source?.replayGain).replayGain;
+    updatePrefetchedAudioUrl(song, url, audioQuality, replayGain);
+    return { kind: 'ok', audioSrc: url, replayGain };
 }
+
+export const applyOnlineAudioSourceMetadata = (
+    song: SongResult,
+    replayGain?: ReplayGainInfo,
+): SongResult => replayGain
+    ? { ...song, replayGain: { ...song.replayGain, ...replayGain } }
+    : song;
 
 export async function loadOnlineSongLyrics(
     song: SongResult,
@@ -155,9 +173,9 @@ export async function loadOnlineSongLyrics(
                 album: metadata.album?.name,
                 preferredSource: settings.preferredAlternativeLyricSource,
                 providerCandidate: song.sourceRef?.kind === 'online'
-                    && (song.sourceRef.providerId === 'netease' || song.sourceRef.providerId === 'kugou')
+                    && (song.sourceRef.providerId === 'netease' || song.sourceRef.providerId === 'kugou' || song.sourceRef.providerId === 'qq')
                     ? {
-                        providerId: song.sourceRef.providerId as 'netease' | 'kugou',
+                        providerId: song.sourceRef.providerId as 'netease' | 'kugou' | 'qq',
                         song,
                         lyricsResult: {
                             lyrics: parsedLyrics,

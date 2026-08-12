@@ -1,4 +1,4 @@
-import { PlayerState, type HomeViewTab, type SongResult, type VisualizerMode, type VisualizerBackgroundMode, type MonetBackgroundTuning } from '../../types';
+import { PlayerState, type HomeViewTab, type ReplayGainMode, type SongResult, type VisualizerMode, type VisualizerBackgroundMode, type MonetBackgroundTuning } from '../../types';
 import type { AppLanguagePreference } from '../../i18n/config';
 import type { PanelTab } from '../UnifiedPanel';
 import { syncNow } from '../../services/sync/syncCoordinator';
@@ -184,6 +184,23 @@ const createAppLanguageCommand = (
     },
 });
 
+const createReplayGainCommand = (
+    mode: ReplayGainMode,
+    title: string,
+    description: string,
+    keywords: string[],
+): CommandPaletteCommand => ({
+    id: `playback-replaygain-${mode}`,
+    group: 'playback',
+    title,
+    description,
+    keywords,
+    execute: (_input, context) => {
+        context.onReplayGainModeChange(mode);
+        return true;
+    },
+});
+
 const createHomeTabCommand = (
     tab: HomeViewTab,
     title: string,
@@ -262,10 +279,49 @@ export const COMMAND_PALETTE_COMMANDS: CommandPaletteCommand[] = [
     createSettingsCommand('settings-appearance', 'Appearance settings', 'Open visual and appearance settings', ['appearance', 'visual settings', '外观', '视觉', 'waiguan', 'shijue', 'wg', 'sj'], 'options', 'appearance'),
     createSettingsCommand('settings-general', 'General settings', 'Open general app preferences', ['general', 'language settings', 'locale', '通用', '语言', 'tongyong', 'yuyan', 'ty', 'yy'], 'options', 'general'),
     createSettingsCommand('settings-playback', 'Playback settings', 'Open playback behavior settings', ['playback settings', 'playback', '播放', '播放设置', 'bofang', 'bofangshezhi', 'bf', 'bfsz'], 'options', 'playback'),
+    createReplayGainCommand('off', 'Disable ReplayGain', 'Play audio without ReplayGain adjustment', ['replaygain off', 'disable replaygain', 'audio gain off', '关闭音频增益', '关闭 replaygain', 'guanbiyinpinzengyi', 'gbyyzy']),
+    createReplayGainCommand('track', 'ReplayGain: Track mode', 'Apply per-track ReplayGain adjustment', ['replaygain track', 'track gain', 'single track gain', '单曲增益', '单曲 replaygain', 'danquzengyi', 'dqzy']),
+    createReplayGainCommand('album', 'ReplayGain: Album mode', 'Apply album ReplayGain adjustment', ['replaygain album', 'album gain', '专辑增益', '专辑 replaygain', 'zhuanjizengyi', 'zjzy']),
+    {
+        id: 'playback-equalizer',
+        group: 'playback',
+        title: 'Audio equalizer',
+        description: 'Open the ten-band audio equalizer',
+        keywords: ['equalizer', 'audio equalizer', 'eq', '10 band eq', '均衡器', '音频均衡器', '十段均衡器', 'junhengqi', 'yinpinjunhengqi', 'jhh', 'ypjhh'],
+        execute: (_input, context) => {
+            context.setPanelTab('controls');
+            context.setIsPanelOpen(true);
+            context.openAudioEqualizer();
+            return true;
+        },
+    },
     createSettingsCommand('settings-local-lyrics-priority', 'Local song lyrics priority', 'Choose whether local songs prefer local or online lyrics', ['local lyrics priority', 'online lyrics first', 'local song lyrics', '本地歌曲歌词优先级', '在线优先', '本地歌词', 'bendigeciyouxianji', 'zaixianyouxian', 'bdgcyxj', 'zxyx'], 'options', 'playback'),
     createSettingsCommand('settings-integration', 'Integration settings', 'Open Stage, Bilibili song request, OBS, and Navidrome settings', ['integration', 'stage', 'now playing', 'bilibili song request', 'queue viewer size', 'navidrome settings', '集成', '连接', '点歌设置', '点歌列表尺寸', 'jicheng', 'lianjie', 'diange shezhi', 'dg', 'jc', 'lj'], 'options', 'integration'),
     createSettingsCommand('settings-discord-presence', 'Discord playback status', 'Open Discord Rich Presence settings', ['discord', 'rich presence', 'discord presence', 'playing status', '播放状态', 'discord状态', 'discordzhuangtai', 'bofangzhuangtai', 'dc', 'zt'], 'options', 'integration'),
     createSettingsCommand('settings-obs-browser-source', 'OBS browser source', 'Open OBS browser source settings', ['obs', 'browser source', 'live source', '直播源', '浏览器源', 'zhiboyuan', 'liulanqiyuan', 'zby', 'llqy'], 'options', 'integration'),
+    {
+        id: 'desktop-toggle-lyric-api',
+        group: 'settings',
+        title: 'Lyrics API',
+        description: 'Toggle the local unauthenticated lyrics endpoint',
+        keywords: ['lyrics api', 'lyric endpoint', 'local api', '歌词接口', '本地接口', 'gecijiekou', 'bendijiekou', 'gcjk', 'bdjk'],
+        execute: async (_input, context) => {
+            if (!window.electron?.getLyricApiStatus || !window.electron?.setLyricApiEnabled) {
+                return false;
+            }
+            const currentStatus = await window.electron.getLyricApiStatus();
+            const nextStatus = await window.electron.setLyricApiEnabled(!currentStatus.enabled);
+            context.setStatusMsg({
+                type: nextStatus.enabled && !nextStatus.running ? 'error' : 'success',
+                text: nextStatus.enabled
+                    ? nextStatus.running
+                        ? context.t('options.lyricApiEnabledStatus', 'Lyrics API enabled at http://127.0.0.1:32109/v1/lyric')
+                        : context.t('options.lyricApiEnableFailed', 'Failed to start the Lyrics API')
+                    : context.t('options.lyricApiDisabledStatus', 'Lyrics API disabled'),
+            });
+            return true;
+        },
+    },
     createSettingsCommand('settings-storage', 'Storage settings', 'Open cache and storage settings', ['storage', 'cache', '存储', '缓存', 'cunchu', 'huancun', 'cc', 'hc'], 'options', 'storage'),
     createSettingsCommand('settings-r2-sync', 'Sync server settings', 'Open sync server settings', ['sync server', 'd1 sync', 'cloud sync', 'sync settings', '同步', '云同步', 'd1同步', 'tongbu', 'yuntongbu', 'tb', 'ytb'], 'options', 'storage'),
     {
@@ -296,6 +352,17 @@ export const COMMAND_PALETTE_COMMANDS: CommandPaletteCommand[] = [
         keywords: ['voice input', 'dictation', 'voice typing', 'microphone pause', '语音输入', '语音键入', '语音转文字', '麦克风', 'yuyinshuru', 'yuyinjianru', 'yuyinzhuanwenzi', 'maikefeng', 'yysr', 'yyjr', 'yyzw', 'mkf'],
         execute: (_input, context) => {
             context.toggleVoiceInputPause();
+            return true;
+        },
+    },
+    {
+        id: 'desktop-toggle-prevent-display-sleep',
+        group: 'settings',
+        title: 'Prevent display sleep during playback',
+        description: 'Toggle keeping the display awake while music is playing',
+        keywords: ['prevent display sleep', 'keep display awake', 'keep screen on', '播放时阻止休眠', '保持屏幕唤醒', '屏幕常亮', 'bofangshizuzhixiumian', 'baochipingmuhuanxing', 'pingmuchangliang', 'bfzzxm', 'pmcl'],
+        execute: (_input, context) => {
+            context.togglePreventDisplaySleepDuringPlayback();
             return true;
         },
     },
@@ -495,6 +562,7 @@ export const COMMAND_PALETTE_COMMANDS: CommandPaletteCommand[] = [
     createVisualizerCommand('monet', 'Visualizer: Monet', 'Switch to Monet visualizer', ['visualizer monet', 'monet', '莫奈', 'monai', 'mn', '切换到可视化：莫奈', '切换到可视化莫奈']),
     createVisualizerCommand('diorama', 'Visualizer: Diorama', 'Switch to Diorama visualizer', ['visualizer diorama', 'diorama', '镜台', 'jingtai', 'jt', '切换到可视化：镜台', '切换到可视化镜台']),
     createVisualizerCommand('pendolo', 'Visualizer: Pendolo', 'Switch to Pendolo visualizer', ['visualizer pendolo', 'pendolo', '擒纵', '摆轮', 'qinzong', 'bailun', 'pd', '切换到可视化：擒纵', '切换到可视化擒纵']),
+    createVisualizerCommand('sonnet', 'Visualizer: Sonnet', 'Switch to Sonnet visualizer', ['visualizer sonnet', 'sonnet', '商籁', 'shanglai', 'sl', '文字 pv', 'mg pv', 'vocaloid']),
     {
         id: 'desktop-toggle-remote-control',
         group: 'navigation',

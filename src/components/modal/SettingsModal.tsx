@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, Command, MousePointer2, Keyboard, Settings2, Trash2, Database, Monitor, PlayCircle, Loader2, Server, Check, AlertCircle, FlaskConical, ChevronLeft, ChevronRight, RefreshCw, Download, ExternalLink, Sparkles, Palette, CircleHelp, Languages } from 'lucide-react';
+import { X, Command, MousePointer2, Keyboard, Settings2, Trash2, Database, Monitor, PlayCircle, Loader2, Server, Check, AlertCircle, FlaskConical, ChevronLeft, ChevronRight, RefreshCw, Download, ExternalLink, Sparkles, Palette, CircleHelp, Languages, Moon, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getCacheUsageByCategory, clearCacheByCategory, clearAllData } from '../../services/db';
-import { DualTheme, StageStatus, StageSource, Theme, ThemeMode, type CadenzaTuning, type CappellaEmojiImage, type CappellaTuning, type FumeTuning, type NowPlayingConnectionStatus, type PartitaTuning, type TiltTuning, type StoredCustomLyricsFont, type VisualizerMode } from '../../types';
+import { DualTheme, StageStatus, StageSource, Theme, ThemeMode, type CadenzaTuning, type CappellaEmojiImage, type CappellaTuning, type FumeTuning, type NowPlayingConnectionStatus, type PartitaTuning, type ReplayGainMode, type TiltTuning, type StoredCustomLyricsFont, type VisualizerMode } from '../../types';
 import { getNavidromeConfig, saveNavidromeConfig, clearNavidromeConfig, hashPassword, navidromeApi, isNavidromeEnabled, setNavidromeEnabled, getCachedNavidromeServerProfile, refreshNavidromeServerProfile } from '../../services/navidromeService';
 import { NavidromeConfig, NavidromeServerProfile } from '../../types/navidrome';
 import VisPlayground from '../visualizer/VisPlayground';
@@ -24,8 +24,13 @@ import type { LyricData } from '../../types';
 import { selectSettingsUiSnapshot, type SettingsSubviewId, type VisualizerSettingsSection, useSettingsUiStore } from '../../stores/useSettingsUiStore';
 import { useShallow } from 'zustand/react/shallow';
 import type { ObsBrowserSourceStatus } from '../../types/obsBrowserSource';
+import { getWebAiProvider } from '../../services/runtimeConfig';
+import type { LyricApiStatus } from '../../types/lyricApi';
 
 const DEFAULT_OPENAI_TEMPERATURE = '0.7';
+const VERSION_INFO = __DOCKER_STACK_VERSION__
+    ? `${__APP_VERSION_LABEL__} v${__APP_VERSION__} · Stack ${__DOCKER_STACK_VERSION__} · ${__COMMIT_HASH__}`
+    : `${__APP_VERSION_LABEL__} v${__APP_VERSION__} - ${__GIT_BRANCH__} - ${__COMMIT_HASH__}`;
 
 interface SettingsModalProps {
     onClose: () => void;
@@ -62,7 +67,11 @@ interface SettingsModalProps {
     obsBrowserSourceStatus?: ObsBrowserSourceStatus | null;
     onToggleObsBrowserSource?: (enabled: boolean) => Promise<void> | void;
     onRegenerateObsBrowserSourceToken?: () => Promise<void> | void;
+    lyricApiStatus?: LyricApiStatus | null;
+    onToggleLyricApi?: (enabled: boolean) => Promise<void> | void;
     onAudioOutputDeviceChange: (deviceId: string) => Promise<boolean> | boolean;
+    replayGainMode: ReplayGainMode;
+    onReplayGainModeChange: (mode: ReplayGainMode) => void;
     onToggleTransparentPlayerBackground?: (enabled: boolean) => Promise<void> | void;
     aiTheme?: DualTheme | null;
     customTheme?: DualTheme | null;
@@ -112,7 +121,11 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     obsBrowserSourceStatus = null,
     onToggleObsBrowserSource,
     onRegenerateObsBrowserSourceToken,
+    lyricApiStatus = null,
+    onToggleLyricApi,
     onAudioOutputDeviceChange,
+    replayGainMode,
+    onReplayGainModeChange,
     onToggleTransparentPlayerBackground,
     aiTheme,
     customTheme,
@@ -147,6 +160,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         visualizerOpacity,
         visualizerBackgroundMode,
         isDaylight,
+        followSystemTheme,
+        setDaylightPreference: onSetDaylightPreference,
+        setFollowSystemTheme: onSetFollowSystemTheme,
         visualizerMode,
         grid3dCardStyle,
         classicTuning,
@@ -162,6 +178,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         latentBackgroundTuning,
         monetTuning,
         pendoloTuning,
+        sonnetTuning,
         cappellaCustomEmojiImages,
         isLoadingCappellaCustomEmojiPack,
         cappellaCustomAvatarImages,
@@ -236,6 +253,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         handleResetMonetTuning: onResetMonetTuning,
         handleSetPendoloTuning: onPendoloTuningChange,
         handleResetPendoloTuning: onResetPendoloTuning,
+        handleSetSonnetTuning: onSonnetTuningChange,
+        handleResetSonnetTuning: onResetSonnetTuning,
         handleUploadMonetBackgroundImage: onUploadMonetBackgroundImage,
         handleClearMonetBackgroundImage: onClearMonetBackgroundImage,
         handleUploadMonetPortraitImage: onUploadMonetPortraitImage,
@@ -375,7 +394,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     const [cacheDirectoryIsDefault, setCacheDirectoryIsDefault] = useState(true);
     const [cacheDirectoryStatus, setCacheDirectoryStatus] = useState<'idle' | 'choosing'>('idle');
     const [stageActionStatus, setStageActionStatus] = useState<'idle' | 'regenerating'>('idle');
-    const configuredAiProvider = isElectron ? electronSettings.AI_PROVIDER : import.meta.env.VITE_AI_PROVIDER;
+    const configuredAiProvider = isElectron ? electronSettings.AI_PROVIDER : getWebAiProvider();
     const aiServiceLabel = configuredAiProvider === 'openai' ? 'OpenAI Compatible' : 'Google Gemini';
     const showQuarkDownload = electronSettings.UPDATE_CHANNEL === 'realeco';
     useEffect(() => {
@@ -458,10 +477,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     };
 
     const handleCopyVersionInfo = async () => {
-        const versionInfo = `${__APP_VERSION_LABEL__} v${__APP_VERSION__} - ${__GIT_BRANCH__} - ${__COMMIT_HASH__}`;
-
         try {
-            await copyText(versionInfo);
+            await copyText(VERSION_INFO);
             setVersionCopied(true);
             window.setTimeout(() => setVersionCopied(false), 1800);
         } catch (error) {
@@ -1314,7 +1331,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                                         >
                                             {versionCopied
                                                 ? t('status.copied')
-                                                : `${__APP_VERSION_LABEL__} v${__APP_VERSION__} - ${__GIT_BRANCH__} - ${__COMMIT_HASH__}`}
+                                                : VERSION_INFO}
                                         </button>
 
                                         {/* 第二行：发现新版本与操作按钮 */}
@@ -1445,24 +1462,40 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                                 </div>
                                 <div className="flex-1 overflow-y-auto custom-scrollbar pl-1 md:pl-2 pr-2 md:pr-4 relative pb-4">
                                     <div className="mb-4 md:mb-6 border-b border-white/10 pb-3 md:pb-4">
-                                        <h2 className="text-lg md:text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
-                                            {activeSettingsSection === 'appearance' && (t('options.visualSettings') || "Visual Settings")}
-                                            {activeSettingsSection === 'general' && (t('options.generalSettings') || "General Settings")}
-                                            {activeSettingsSection === 'playback' && (t('options.playbackSettings') || "Playback Settings")}
-                                            {activeSettingsSection === 'integration' && (t('options.integrationSettings') || "Integration Settings")}
-                                            {activeSettingsSection === 'storage' && (t('options.storageSettings') || "Storage Settings")}
-                                            {activeSettingsSection === 'desktop' && (t('options.desktopSettings') || "Desktop Settings")}
-                                            {activeSettingsSection === 'lab' && (t('options.labSettings') || "Lab Settings")}
-                                        </h2>
-                                        <p className="text-xs opacity-50 mt-1" style={{ color: 'var(--text-secondary)' }}>
-                                            {activeSettingsSection === 'appearance' && (t('options.visualSettingsPanelDesc') || "Customize the look and feel of Folia.")}
-                                            {activeSettingsSection === 'general' && (t('options.generalSettingsDesc') || "Basic application preferences.")}
-                                            {activeSettingsSection === 'playback' && (t('options.playbackSettingsPanelDesc') || "Audio output and playback behavior.")}
-                                            {activeSettingsSection === 'integration' && (t('options.integrationSettingsDesc') || "Connect with external services.")}
-                                            {activeSettingsSection === 'storage' && (t('options.storageSettingsPanelDesc') || "Manage cache and local data.")}
-                                            {activeSettingsSection === 'desktop' && (t('options.desktopSettingsPanelDesc') || "System integration and updates.")}
-                                            {activeSettingsSection === 'lab' && (t('options.labSettingsDesc') || "Experimental features.")}
-                                        </p>
+                                        <div className="flex items-start justify-between gap-4">
+                                            <div>
+                                                <h2 className="text-lg md:text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
+                                                    {activeSettingsSection === 'appearance' && (t('options.visualSettings') || "Visual Settings")}
+                                                    {activeSettingsSection === 'general' && (t('options.generalSettings') || "General Settings")}
+                                                    {activeSettingsSection === 'playback' && (t('options.playbackSettings') || "Playback Settings")}
+                                                    {activeSettingsSection === 'integration' && (t('options.integrationSettings') || "Integration Settings")}
+                                                    {activeSettingsSection === 'storage' && (t('options.storageSettings') || "Storage Settings")}
+                                                    {activeSettingsSection === 'desktop' && (t('options.desktopSettings') || "Desktop Settings")}
+                                                    {activeSettingsSection === 'lab' && (t('options.labSettings') || "Lab Settings")}
+                                                </h2>
+                                                <p className="text-xs opacity-50 mt-1" style={{ color: 'var(--text-secondary)' }}>
+                                                    {activeSettingsSection === 'appearance' && (t('options.visualSettingsPanelDesc') || "Customize the look and feel of Folia.")}
+                                                    {activeSettingsSection === 'general' && (t('options.generalSettingsDesc') || "Basic application preferences.")}
+                                                    {activeSettingsSection === 'playback' && (t('options.playbackSettingsPanelDesc') || "Audio output and playback behavior.")}
+                                                    {activeSettingsSection === 'integration' && (t('options.integrationSettingsDesc') || "Connect with external services.")}
+                                                    {activeSettingsSection === 'storage' && (t('options.storageSettingsPanelDesc') || "Manage cache and local data.")}
+                                                    {activeSettingsSection === 'desktop' && (t('options.desktopSettingsPanelDesc') || "System integration and updates.")}
+                                                    {activeSettingsSection === 'lab' && (t('options.labSettingsDesc') || "Experimental features.")}
+                                                </p>
+                                            </div>
+                                            {activeSettingsSection === 'appearance' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onSetDaylightPreference(!isDaylight)}
+                                                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${utilityGhostButtonClass} ${isDaylight ? 'text-amber-500' : 'text-blue-300'}`}
+                                                    title={t('options.daylightMode')}
+                                                    aria-label={t('options.daylightMode')}
+                                                    aria-pressed={isDaylight}
+                                                >
+                                                    {isDaylight ? <Sun size={17} /> : <Moon size={17} />}
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                     <div className="space-y-8">
                                         {activeSettingsSection === 'appearance' && (
@@ -1472,11 +1505,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                                                 hasCustomTheme={hasCustomTheme}
                                                 isCustomThemePreferred={isCustomThemePreferred}
                                                 isDaylight={isDaylight}
+                                                followSystemTheme={followSystemTheme}
                                                 onApplyCustomTheme={onApplyCustomTheme}
                                                 onApplyDefaultTheme={onApplyDefaultTheme}
                                                 onOpenThemePark={() => setShowThemePark(true)}
                                                 onOpenVisPlayground={() => setShowVisPlayground(true)}
                                                 onToggleSongThemeAutoGenerate={onToggleSongThemeAutoGenerate}
+                                                onToggleFollowSystemTheme={onSetFollowSystemTheme}
                                                 onToggleCustomThemePreferred={onToggleCustomThemePreferred}
                                                 onToggleSongThemeAutoSwitch={onToggleSongThemeAutoSwitch}
                                                 onToggleTransparentPlayerBackground={resolvedToggleTransparentPlayerBackground}
@@ -1509,6 +1544,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                                                 isOpen={true}
                                                 isDaylight={isDaylight}
                                                 onAudioOutputDeviceChange={onAudioOutputDeviceChange}
+                                                replayGainMode={replayGainMode}
+                                                onReplayGainModeChange={onReplayGainModeChange}
                                                 settingsCardClass={settingsCardClass}
                                                 theme={theme}
                                                 utilityGhostButtonClass={utilityGhostButtonClass}
@@ -1546,6 +1583,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                                                     enabled: electronSettings.DISCORD_RICH_PRESENCE_ENABLED,
                                                     onToggle: handleToggleDiscordPresence,
                                                     status: discordPresenceStatus,
+                                                }}
+                                                lyricApi={{
+                                                    status: lyricApiStatus,
+                                                    onToggle: onToggleLyricApi,
                                                 }}
                                                 stage={{
                                                     nowPlayingConnectionStatus,
@@ -1750,6 +1791,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                         dioramaTuning={dioramaTuning}
                         monetTuning={monetTuning}
                         pendoloTuning={pendoloTuning}
+                        sonnetTuning={sonnetTuning}
                         cappellaCustomEmojiImages={cappellaCustomEmojiImages}
                         cappellaCustomAvatarImages={cappellaCustomAvatarImages}
                         monetPortraitImage={monetPortraitImage}
@@ -1804,6 +1846,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                         onResetMonetTuning={onResetMonetTuning}
                         onPendoloTuningChange={onPendoloTuningChange}
                         onResetPendoloTuning={onResetPendoloTuning}
+                        onSonnetTuningChange={onSonnetTuningChange}
+                        onResetSonnetTuning={onResetSonnetTuning}
                         onUploadMonetPortraitImage={onUploadMonetPortraitImage}
                         onClearMonetPortraitImage={onClearMonetPortraitImage}
                         isLoadingMonetPortraitImage={isLoadingMonetPortraitImage}
@@ -1834,6 +1878,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                             diorama: dioramaTuning,
                             monet: monetTuning,
                             pendolo: pendoloTuning,
+                            sonnet: sonnetTuning,
                         }}
                         staticMode={staticMode}
                         visualizerOpacity={visualizerOpacity}

@@ -23,6 +23,8 @@ const createContext = (overrides: Partial<CommandPaletteContext> = {}): CommandP
     submitSearch: vi.fn(async () => true),
     togglePlay: vi.fn(),
     toggleLoop: vi.fn(),
+    onReplayGainModeChange: vi.fn(),
+    openAudioEqualizer: vi.fn(),
     handleNextTrack: vi.fn(),
     handlePrevTrack: vi.fn(),
     shuffleQueue: vi.fn(),
@@ -52,6 +54,8 @@ const createContext = (overrides: Partial<CommandPaletteContext> = {}): CommandP
     voiceInputPauseEnabled: false,
     voiceInputPauseSupported: false,
     toggleVoiceInputPause: vi.fn(),
+    preventDisplaySleepDuringPlayback: false,
+    togglePreventDisplaySleepDuringPlayback: vi.fn(),
     setAppLanguagePreference: vi.fn(async () => undefined),
     runAutoMatchBestLyric: vi.fn(async () => true),
     setIsUserGuideModalOpen: vi.fn(),
@@ -120,6 +124,37 @@ describe('command palette registry', () => {
         match.command.execute(match.input, context);
 
         expect(context.openSettings).toHaveBeenCalledWith('options', 'playback');
+    });
+
+    it('switches ReplayGain modes from the command palette', () => {
+        const context = createContext();
+
+        const [trackMatch] = getCommandPaletteMatches('单曲增益');
+        expect(trackMatch.command.id).toBe('playback-replaygain-track');
+        trackMatch.command.execute(trackMatch.input, context);
+        expect(context.onReplayGainModeChange).toHaveBeenCalledWith('track');
+
+        const [albumMatch] = getCommandPaletteMatches('album gain');
+        expect(albumMatch.command.id).toBe('playback-replaygain-album');
+        albumMatch.command.execute(albumMatch.input, context);
+        expect(context.onReplayGainModeChange).toHaveBeenCalledWith('album');
+
+        const [offMatch] = getCommandPaletteMatches('关闭音频增益');
+        expect(offMatch.command.id).toBe('playback-replaygain-off');
+        offMatch.command.execute(offMatch.input, context);
+        expect(context.onReplayGainModeChange).toHaveBeenCalledWith('off');
+    });
+
+    it('opens the controls panel and ten-band equalizer', () => {
+        const context = createContext();
+        const [match] = getCommandPaletteMatches('十段均衡器', context);
+
+        expect(match.command.id).toBe('playback-equalizer');
+        match.command.execute(match.input, context);
+
+        expect(context.setPanelTab).toHaveBeenCalledWith('controls');
+        expect(context.setIsPanelOpen).toHaveBeenCalledWith(true);
+        expect(context.openAudioEqualizer).toHaveBeenCalled();
     });
 
     it('matches sync server settings and manual sync commands', () => {
@@ -511,6 +546,36 @@ describe('command palette registry', () => {
             expect(topMatch.command.id).toBe('desktop-toggle-main-window-always-on-top');
             await topMatch.command.execute('', context);
             expect(context.toggleMainWindowAlwaysOnTop).toHaveBeenCalled();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('toggles the desktop-local lyrics API', async () => {
+        const getLyricApiStatus = vi.fn().mockResolvedValue({ enabled: false, running: false });
+        const setLyricApiEnabled = vi.fn().mockResolvedValue({ enabled: true, running: true });
+        vi.stubGlobal('window', { electron: { getLyricApiStatus, setLyricApiEnabled } });
+
+        try {
+            const context = createContext();
+            const [match] = getCommandPaletteMatches('歌词接口', context);
+            expect(match.command.id).toBe('desktop-toggle-lyric-api');
+            await match.command.execute('', context);
+            expect(setLyricApiEnabled).toHaveBeenCalledWith(true);
+            expect(context.setStatusMsg).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('matches and executes the desktop display sleep toggle', async () => {
+        vi.stubGlobal('window', { electron: {} });
+        try {
+            const context = createContext();
+            const [match] = getCommandPaletteMatches('播放时阻止休眠', context);
+            expect(match.command.id).toBe('desktop-toggle-prevent-display-sleep');
+            await match.command.execute('', context);
+            expect(context.togglePreventDisplaySleepDuringPlayback).toHaveBeenCalled();
         } finally {
             vi.unstubAllGlobals();
         }

@@ -3,9 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // test/unit/onlineMusic/kugouProvider.test.ts
 
 const requestMock = vi.hoisted(() => vi.fn());
+const anonymousSearchMock = vi.hoisted(() => vi.fn());
+const transportState = vi.hoisted(() => ({ hasAuthenticatedSearchSession: true }));
 
 vi.mock('@/services/onlineMusic/kugouTransport', () => ({
     getKugouTransportAvailability: () => ({ configured: false, reason: 'not-configured' }),
+    hasKugouAuthenticatedSearchSession: () => transportState.hasAuthenticatedSearchSession,
+    requestKugouAnonymousSearch: anonymousSearchMock,
     requestKugou: requestMock,
 }));
 
@@ -22,7 +26,71 @@ import {
 import { resolveSongCatalogRef } from '@/services/onlineMusic/catalogRefs';
 
 describe('kugouProvider', () => {
-    beforeEach(() => requestMock.mockReset());
+    beforeEach(() => {
+        vi.useRealTimers();
+        requestMock.mockReset();
+        anonymousSearchMock.mockReset();
+        transportState.hasAuthenticatedSearchSession = true;
+    });
+
+    it('uses anonymous signed search when no authenticated KuGou session exists', async () => {
+        transportState.hasAuthenticatedSearchSession = false;
+        anonymousSearchMock.mockResolvedValue({
+            data: {
+                lists: [
+                    {
+                        FileHash: 'anonymous-hash',
+                        SongName: '爱河',
+                        Singers: [{ id: 7, name: '神马乐团' }],
+                        Duration: 226,
+                    },
+                    {
+                        FileHash: 'anonymous-hash',
+                        SongName: '爱河（重复结果）',
+                        Singers: [{ id: 7, name: '神马乐团' }],
+                        Duration: 226,
+                    },
+                ],
+            },
+        });
+
+        const page = await kugouProvider.search!.searchSongs('爱河', 50, 0);
+
+        expect(anonymousSearchMock).toHaveBeenCalledWith('爱河', 1, 50);
+        expect(requestMock).not.toHaveBeenCalled();
+        expect(page.items[0]).toMatchObject({
+            id: 'ANONYMOUS-HASH',
+            name: '爱河',
+            durationMs: 226_000,
+        });
+        expect(page.items).toHaveLength(1);
+        expect(page.nextOffset).toBe(2);
+    });
+
+    it('keeps authenticated searches on the provider transport', async () => {
+        requestMock.mockResolvedValue({
+            data: {
+                lists: [{
+                    FileHash: 'authenticated-hash',
+                    SongName: '爱河',
+                    Singers: [{ id: 7, name: '神马乐团' }],
+                    Duration: 226,
+                }],
+            },
+        });
+
+        const page = await kugouProvider.search!.searchSongs('爱河', 50, 0);
+
+        expect(requestMock).toHaveBeenCalledWith('search', {
+            keywords: '爱河',
+            keyword: '爱河',
+            type: 'song',
+            page: 1,
+            pagesize: 50,
+        });
+        expect(anonymousSearchMock).not.toHaveBeenCalled();
+        expect(page.items[0]?.id).toBe('AUTHENTICATED-HASH');
+    });
 
     it('normalizes Hash identity and keeps only stable provider data', () => {
         const song = normalizeKugouSong({
@@ -226,7 +294,9 @@ describe('kugouProvider', () => {
         expect(requestMock).toHaveBeenNthCalledWith(3, 'user_vip_detail', { userid: '123' });
     });
 
-    it('claims daily VIP via youth_day_vip when youth_union_vip is not VIP', async () => {
+    it('claims and upgrades daily VIP with the current China calendar date', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-07-29T16:30:00Z'));
         requestMock
             .mockResolvedValueOnce({
                 data: { userid: '123', nickname: 'Kugou User', vip_type: 0 },
@@ -238,14 +308,42 @@ describe('kugouProvider', () => {
                 data: { status: 1, msg: 'success' },
             })
             .mockResolvedValueOnce({
-                data: { is_vip: 0, vip_type: 0 },
+                status: 1, error_code: 0, data: { recharge_hours: 24 },
+            })
+            .mockResolvedValueOnce({
+                data: { is_vip: 0, vip_type: 0, busi_vip: [{ is_vip: 1, busi_type: 'concept' }] },
             });
 
         await expect(kugouProvider.auth?.getLoginStatus()).resolves.toMatchObject({
             id: '123', nickname: 'Kugou User', vipType: 1,
         });
         expect(requestMock).toHaveBeenNthCalledWith(2, 'youth_union_vip', expect.objectContaining({ userid: '123' }));
-        expect(requestMock).toHaveBeenNthCalledWith(3, 'youth_day_vip', expect.objectContaining({ userid: '123' }));
+        expect(requestMock).toHaveBeenNthCalledWith(3, 'youth_day_vip', expect.objectContaining({
+            userid: '123', receive_day: '2026-07-30',
+        }));
+        expect(requestMock).toHaveBeenNthCalledWith(4, 'youth_day_vip_upgrade', expect.objectContaining({ userid: '123' }));
+        expect(requestMock).toHaveBeenNthCalledWith(5, 'user_vip_detail', { userid: '123' });
+    });
+
+    it('does not upgrade or report daily VIP when the claim response fails', async () => {
+        requestMock
+            .mockResolvedValueOnce({
+                data: { userid: '123', nickname: 'Kugou User', vip_type: 0 },
+            })
+            .mockResolvedValueOnce({
+                data: { is_vip: 0 },
+            })
+            .mockResolvedValueOnce({
+                status: 0, error_code: 500, error_msg: 'claim failed',
+            })
+            .mockResolvedValueOnce({
+                data: { is_vip: 0, vip_type: 0 },
+            });
+
+        await expect(kugouProvider.auth?.getLoginStatus()).resolves.toMatchObject({
+            id: '123', nickname: 'Kugou User', vipType: 0,
+        });
+        expect(requestMock).not.toHaveBeenCalledWith('youth_day_vip_upgrade', expect.anything());
         expect(requestMock).toHaveBeenNthCalledWith(4, 'user_vip_detail', { userid: '123' });
     });
 
@@ -258,6 +356,94 @@ describe('kugouProvider', () => {
             hash: 'HASH', quality: 'flac', album_id: '2', album_audio_id: '3',
         }));
         expect(source?.url).toBe('http://example.test/song.flac');
+    });
+
+    it('maps top-level KuGou ReplayGain fields and converts peak dB to a linear ratio', async () => {
+        requestMock.mockResolvedValue({
+            status: 1,
+            url: [
+                'https://fs.example.test/primary.flac',
+                'https://fs.example.test/backup.flac',
+            ],
+            volume: -12.1,
+            volume_peak: -0.4,
+            volume_gain: 0,
+        });
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song' });
+
+        const source = await kugouProvider.playback?.getAudioSource(song, 'lossless');
+
+        expect(source).toMatchObject({
+            url: 'https://fs.example.test/primary.flac',
+            replayGain: {
+                trackGain: -12.1,
+                trackPeak: Math.pow(10, -0.4 / 20),
+            },
+        });
+        expect(source?.replayGain).not.toHaveProperty('volumeGain');
+    });
+
+    it('maps ReplayGain fields when KuGou wraps the URL in a data array', async () => {
+        requestMock.mockResolvedValue({
+            data: [{
+                url: ['https://fs.example.test/song.flac'],
+                volume: '-6.5',
+                volume_peak: '-1.2',
+                volume_gain: 0,
+            }],
+        });
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song' });
+
+        const source = await kugouProvider.playback?.getAudioSource(song, 'high');
+
+        expect(source?.replayGain).toEqual({
+            trackGain: -6.5,
+            trackPeak: Math.pow(10, -1.2 / 20),
+        });
+    });
+
+    it('keeps ReplayGain mapping for KuGou cloud playback responses', async () => {
+        requestMock.mockResolvedValue({
+            data: {
+                url: ['https://fs.example.test/cloud.flac'],
+                volume: -4.2,
+                volume_peak: -0.8,
+            },
+        });
+        const song = {
+            ...normalizeKugouSong({ FileHash: 'hash', SongName: 'Song' }),
+            sourceRef: {
+                kind: 'online' as const,
+                providerId: 'kugou' as const,
+                mediaId: 'HASH',
+                variant: 'cloud' as const,
+                providerData: { hash: 'HASH', fileId: 'cloud-file' },
+            },
+        };
+
+        const source = await kugouProvider.playback?.getAudioSource(song, 'high');
+
+        expect(requestMock).toHaveBeenCalledWith('user_cloud_url', expect.objectContaining({ hash: 'HASH' }));
+        expect(source?.replayGain).toEqual({
+            trackGain: -4.2,
+            trackPeak: Math.pow(10, -0.8 / 20),
+        });
+    });
+
+    it('maps ReplayGain fields from a bare KuGou response array', async () => {
+        requestMock.mockResolvedValue([{
+            url: 'https://fs.example.test/array.flac',
+            volume: -2.4,
+            volume_peak: '-0.6',
+        }]);
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song' });
+
+        const source = await kugouProvider.playback?.getAudioSource(song, 'high');
+
+        expect(source?.replayGain).toEqual({
+            trackGain: -2.4,
+            trackPeak: Math.pow(10, -0.6 / 20),
+        });
     });
 
     it('retries the same quality by hash when search metadata IDs return no URL', async () => {
@@ -313,13 +499,27 @@ describe('kugouProvider', () => {
         requestMock
             .mockResolvedValueOnce({ data: {} })
             .mockRejectedValueOnce(new Error('privilege required'))
-            .mockResolvedValueOnce({ data: { play_url: 'https://example.test/song.mp3' } });
+            .mockResolvedValueOnce({
+                data: {
+                    play_url: 'https://example.test/song.mp3',
+                    volume: -5.5,
+                    volume_peak: -1.1,
+                    volume_gain: 0,
+                },
+            });
         const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song' });
 
         const source = await kugouProvider.playback?.getAudioSource(song, 'hires');
 
         expect(requestMock.mock.calls.map(call => call[1].quality)).toEqual(['high', 'flac', '320']);
-        expect(source).toMatchObject({ url: 'https://example.test/song.mp3', quality: 'high' });
+        expect(source).toMatchObject({
+            url: 'https://example.test/song.mp3',
+            quality: 'high',
+            replayGain: {
+                trackGain: -5.5,
+                trackPeak: Math.pow(10, -1.1 / 20),
+            },
+        });
     });
 
     it('hydrates canonical album and artist ids through hash-verified KRM metadata once', async () => {

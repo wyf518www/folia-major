@@ -51,6 +51,9 @@ export const getGrid3DSliderSummaryText = (
 
 const DISCRETE_WHEEL_PIXEL_THRESHOLD = 40;
 const DISCRETE_WHEEL_DISTANCE_MULTIPLIER = 3;
+const WHEEL_SMOOTHING_SETTLE_DISTANCE = 0.5;
+const WHEEL_SMOOTHING_MIN_PROGRESS = 0.01;
+const WHEEL_SMOOTHING_MAX_DURATION_MS = 800;
 
 export interface Grid3DWheelInput {
     delta: number;
@@ -76,6 +79,18 @@ export const resolveGrid3DWheelInput = (
         isDiscreteMouseWheel: deltaMode !== 0 || Math.abs(rawDelta) >= DISCRETE_WHEEL_PIXEL_THRESHOLD,
     };
 };
+
+/**
+ * Identifies the layout the cached card centers were measured in. The card count alone is not
+ * enough: `coverSize` and `edgePadding` move every card whenever a container breakpoint flips or
+ * the floating player appears, and neither changes the count.
+ */
+export const getGrid3DCardGeometryKey = (
+    cardCount: number,
+    viewportWidth: number,
+    firstCardWidth: number,
+    firstCardOffsetLeft: number,
+): string => `${cardCount}:${viewportWidth}:${firstCardWidth}:${firstCardOffsetLeft}`;
 
 const clampFocusedIndex = (index: number, itemCount: number) => {
     if (itemCount <= 0 || !Number.isFinite(index)) {
@@ -114,8 +129,9 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
     const wheelSmoothingRafRef = useRef<number | null>(null);
     const wheelSmoothingTargetRef = useRef<number | null>(null);
     const wheelSmoothingLastTimeRef = useRef(0);
+    const wheelSmoothingStartedAtRef = useRef(0);
     const cardCentersRef = useRef<number[]>([]);
-    const scrollViewportWidthRef = useRef<number | null>(null);
+    const cardGeometryKeyRef = useRef<string>('');
     const isDraggingRef = useRef(false);
     const startXRef = useRef(0);
     const scrollLeftRef = useRef(0);
@@ -234,20 +250,31 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
         let closestIndex = 0;
         let minPixelDist = Infinity;
 
-        if (
-            cardCentersRef.current.length !== cards.length
-            || scrollViewportWidthRef.current === null
-        ) {
+        // Card positions also move when `coverSize` / `edgePadding` change, which the container
+        // height breakpoints and the floating player both feed without the card count changing.
+        // This runs from scroll handlers too, so during a resize one of those can repopulate the
+        // cache from a half-applied layout. Keying it on measured geometry makes every caller
+        // self-heal instead of depending on which call wins the race.
+        const viewportWidth = container.clientWidth;
+        const firstCard = cards[0] as HTMLElement | undefined;
+        const geometryKey = getGrid3DCardGeometryKey(
+            cards.length,
+            viewportWidth,
+            firstCard?.offsetWidth ?? 0,
+            firstCard?.offsetLeft ?? 0,
+        );
+
+        if (cardGeometryKeyRef.current !== geometryKey) {
             const nextCenters = new Array<number>(cards.length);
-            scrollViewportWidthRef.current = container.clientWidth;
             for (let i = 0; i < cards.length; i++) {
                 const el = cards[i] as HTMLElement;
                 nextCenters[i] = el.offsetLeft + el.offsetWidth / 2;
             }
             cardCentersRef.current = nextCenters;
+            cardGeometryKeyRef.current = geometryKey;
         }
 
-        const containerCenter = container.scrollLeft + (scrollViewportWidthRef.current ?? 0) / 2;
+        const containerCenter = container.scrollLeft + viewportWidth / 2;
         for (let i = 0; i < cards.length; i++) {
             const el = cards[i] as HTMLElement;
             const cardCenter = cardCentersRef.current[i];
@@ -297,6 +324,7 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
         }
         wheelSmoothingTargetRef.current = null;
         wheelSmoothingLastTimeRef.current = 0;
+        wheelSmoothingStartedAtRef.current = 0;
     }, []);
 
     // Coalesces low-frequency mouse-wheel notches into one compositor-friendly scroll update per frame.
@@ -310,6 +338,7 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
             0,
             Math.min(maxScrollLeft, currentTarget + delta * DISCRETE_WHEEL_DISTANCE_MULTIPLIER),
         );
+        wheelSmoothingStartedAtRef.current = performance.now();
 
         if (wheelSmoothingRafRef.current !== null) return;
 
@@ -326,17 +355,35 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
                 : Math.min(now - wheelSmoothingLastTimeRef.current, 32);
             wheelSmoothingLastTimeRef.current = now;
             const progress = 1 - Math.pow(0.78, elapsed / 16.67);
-            const remaining = target - activeContainer.scrollLeft;
+            const liveMaxScrollLeft = Math.max(
+                0,
+                activeContainer.scrollWidth - activeContainer.clientWidth,
+            );
+            const boundedTarget = Math.max(0, Math.min(liveMaxScrollLeft, target));
+            wheelSmoothingTargetRef.current = boundedTarget;
+            const beforeScrollLeft = activeContainer.scrollLeft;
+            const remaining = boundedTarget - beforeScrollLeft;
+            const totalElapsed = wheelSmoothingStartedAtRef.current > 0
+                ? now - wheelSmoothingStartedAtRef.current
+                : 0;
 
-            if (Math.abs(remaining) < 0.5) {
-                activeContainer.scrollLeft = target;
-                wheelSmoothingRafRef.current = null;
-                wheelSmoothingTargetRef.current = null;
-                wheelSmoothingLastTimeRef.current = 0;
+            if (
+                Math.abs(remaining) <= WHEEL_SMOOTHING_SETTLE_DISTANCE
+                || totalElapsed >= WHEEL_SMOOTHING_MAX_DURATION_MS
+            ) {
+                activeContainer.scrollLeft = boundedTarget;
+                stopWheelSmoothing();
                 return;
             }
 
             activeContainer.scrollLeft += remaining * progress;
+            const actualProgress = Math.abs(activeContainer.scrollLeft - beforeScrollLeft);
+            if (actualProgress < WHEEL_SMOOTHING_MIN_PROGRESS) {
+                activeContainer.scrollLeft = boundedTarget;
+                stopWheelSmoothing();
+                return;
+            }
+
             wheelSmoothingRafRef.current = requestAnimationFrame(tick);
         };
 
@@ -369,6 +416,15 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
         momentumRafRef.current = requestAnimationFrame(tick);
     }, []);
 
+    const stopKineticScroll = useCallback(() => {
+        if (wheelIdleTimerRef.current) {
+            clearTimeout(wheelIdleTimerRef.current);
+            wheelIdleTimerRef.current = null;
+        }
+        stopWheelSmoothing();
+        stopMomentum();
+    }, [stopMomentum, stopWheelSmoothing]);
+
     const centerIndex = useCallback((index: number, behavior: ScrollBehavior = 'smooth') => {
         if (index < 0 || index >= items.length) return;
         const container = scrollContainerRef.current;
@@ -394,9 +450,10 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
 
     const scrollToIndex = useCallback((index: number) => {
         if (!isInteractive) return;
+        stopKineticScroll();
         reportFocusedIndex(index);
         centerIndex(index);
-    }, [centerIndex, isInteractive, reportFocusedIndex]);
+    }, [centerIndex, isInteractive, reportFocusedIndex, stopKineticScroll]);
 
     useEffect(() => {
         if (items.length === 0) return;
@@ -575,12 +632,13 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
         };
     }, [isInteractive, smoothDiscreteWheelBy, startMomentum, stopMomentum, stopWheelSmoothing]);
 
+    // Repaints the transforms once the new layout is committed; `updateCardTransforms` decides on
+    // its own whether the cached centers are still valid. `coverSize` / `edgePadding` are listed
+    // because the floating player can change them without changing `containerSize`.
     useEffect(() => {
-        cardCentersRef.current = [];
-        scrollViewportWidthRef.current = null;
         const frameId = requestAnimationFrame(() => updateCardTransforms());
         return () => cancelAnimationFrame(frameId);
-    }, [containerSize, isLoading, itemsSignature, slicedItems.length, updateCardTransforms]);
+    }, [containerSize, coverSize, edgePadding, isLoading, itemsSignature, slicedItems.length, updateCardTransforms]);
 
     useEffect(() => {
         return () => {
@@ -595,12 +653,14 @@ export const Grid3DSlider: React.FC<Grid3DSliderProps> = ({
         <div ref={containerRef} className="w-full flex-1 flex flex-col justify-center relative min-h-0 select-none">
             <div
                 ref={scrollContainerRef}
+                data-grid3d-slider
+                tabIndex={-1}
                 onScroll={handleScroll}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUpOrLeave}
                 onMouseLeave={handleMouseUpOrLeave}
-                className={`w-full flex items-center overflow-x-auto overflow-y-hidden py-24 custom-scrollbar ${
+                className={`w-full flex items-center overflow-x-auto overflow-y-hidden py-24 custom-scrollbar focus:outline-none ${
                     isInteractive ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
                 }`}
                 style={{ scrollbarWidth: 'none' }}
