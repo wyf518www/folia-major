@@ -5,6 +5,9 @@ import {
     extractSongKeyword,
     getEnabledBiliLiveProviders,
     normalizeQueueViewerDimension,
+    normalizeQueueViewerPosition,
+    normalizeQueueViewerScrollMode,
+    normalizeQueueViewerScrollSpeed,
     parseBiliLiveDanmuCommand,
     type BiliLiveRequestQueueItem,
 } from '../../../src/services/biliLive/biliLiveConfig';
@@ -139,6 +142,20 @@ describe('Bilibili song request queue', () => {
         expect(normalizeQueueViewerDimension('queueListHeight', 640.8)).toBe(640);
         expect(normalizeQueueViewerDimension('nowPlayingCardWidth', 1200)).toBe(1000);
         expect(normalizeQueueViewerDimension('nowPlayingCardHeight', 100)).toBe(132);
+    });
+
+    it('normalizes queue viewer positions to viewport percentages', () => {
+        expect(normalizeQueueViewerPosition(-1)).toBe(0);
+        expect(normalizeQueueViewerPosition(42.9)).toBe(42);
+        expect(normalizeQueueViewerPosition(101)).toBe(100);
+    });
+
+    it('normalizes queue viewer scrolling settings', () => {
+        expect(normalizeQueueViewerScrollMode('ping-pong')).toBe('ping-pong');
+        expect(normalizeQueueViewerScrollMode('unsupported')).toBe('loop');
+        expect(normalizeQueueViewerScrollSpeed(2)).toBe(5);
+        expect(normalizeQueueViewerScrollSpeed(36.8)).toBe(36);
+        expect(normalizeQueueViewerScrollSpeed(200)).toBe(120);
     });
 
     it('skips an idle-playlist song only for the first viewer request', () => {

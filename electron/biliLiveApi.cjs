@@ -414,16 +414,21 @@ const buildPacket = (op, bodyStr) => {
     return Buffer.concat([header, body]);
 };
 
-const readDanmuUserName = (value) => {
+const parseDanmuObject = (value) => {
     let payload = value;
     if (typeof payload === 'string') {
         try {
             payload = JSON.parse(payload);
         } catch (_err) {
-            return '';
+            return null;
         }
     }
-    if (!payload || typeof payload !== 'object') return '';
+    return payload && typeof payload === 'object' ? payload : null;
+};
+
+const readDanmuUserName = (value) => {
+    const payload = parseDanmuObject(value);
+    if (!payload) return '';
 
     const candidates = [
         payload.user?.base?.name,
@@ -432,7 +437,44 @@ const readDanmuUserName = (value) => {
         payload.uname,
         payload.user_name,
     ];
-    return candidates.find((candidate) => typeof candidate === 'string' && candidate.trim())?.trim() || '';
+    const names = candidates
+        .filter((candidate) => typeof candidate === 'string' && candidate.trim())
+        .map((candidate) => candidate.trim());
+    const nestedName = payload.extra !== undefined ? readDanmuUserName(payload.extra) : '';
+    return names.find((name) => !/\*{2,}/.test(name)) || nestedName || names[0] || '';
+};
+
+const readDanmuUserId = (value) => {
+    const payload = parseDanmuObject(value);
+    if (!payload) return 0;
+    const candidates = [
+        payload.user?.base?.uid,
+        payload.user?.uid,
+        payload.base?.uid,
+        payload.uid,
+        payload.mid,
+    ];
+    const uid = candidates
+        .map((candidate) => Number(candidate))
+        .find((candidate) => Number.isSafeInteger(candidate) && candidate > 0);
+    return uid || (payload.extra !== undefined ? readDanmuUserId(payload.extra) : 0);
+};
+
+const readDanmuUserHash = (value) => {
+    const payload = parseDanmuObject(value);
+    if (!payload) return '';
+    const candidates = [
+        payload.user_hash,
+        payload.userHash,
+        payload.mid_hash,
+        payload.midHash,
+        payload.user?.base?.user_hash,
+        payload.user?.base?.userHash,
+        payload.user?.user_hash,
+        payload.user?.userHash,
+    ];
+    const hash = candidates.find((candidate) => typeof candidate === 'string' && /^[0-9a-f]{8}$/i.test(candidate.trim()));
+    return hash?.trim() || (payload.extra !== undefined ? readDanmuUserHash(payload.extra) : '');
 };
 
 // Prefer the full nickname from the new DANMU_MSG extension payload. Bilibili's
@@ -440,7 +482,6 @@ const readDanmuUserName = (value) => {
 const extractDanmuUserName = (parsed, info) => {
     const infoExtension = Array.isArray(info[0]) ? info[0][15] : undefined;
     const extensionName = readDanmuUserName(infoExtension)
-        || readDanmuUserName(infoExtension?.extra)
         || readDanmuUserName(parsed.data)
         || readDanmuUserName(parsed);
     if (extensionName) return extensionName;
@@ -448,6 +489,17 @@ const extractDanmuUserName = (parsed, info) => {
     return Array.isArray(info[2]) && typeof info[2][1] === 'string'
         ? info[2][1]
         : '';
+};
+
+// Newer anonymous packets move the recoverable user hash (and sometimes UID)
+// from the legacy array into info[0][15].extra.
+const extractDanmuExtendedIdentity = (parsed, info) => {
+    const infoExtension = Array.isArray(info[0]) ? info[0][15] : undefined;
+    const sources = [infoExtension, parsed.data, parsed];
+    return {
+        uid: sources.map(readDanmuUserId).find((uid) => uid > 0) || 0,
+        userHash: sources.map(readDanmuUserHash).find(Boolean) || '',
+    };
 };
 
 // Reads role and fan-medal metadata from both legacy info arrays and newer payloads.
@@ -741,8 +793,10 @@ class BiliLiveDanmuController {
         const text = dmV2?.content || (typeof info[1] === 'string' ? info[1] : '');
         const parsedUname = dmV2?.uname || extractDanmuUserName(parsed, info);
         const userInfo = Array.isArray(info[2]) ? info[2] : [];
-        const rawUid = dmV2?.uid || Number(userInfo[0]) || 0;
+        const extendedIdentity = extractDanmuExtendedIdentity(parsed, info);
+        const rawUid = dmV2?.uid || Number(userInfo[0]) || extendedIdentity.uid || 0;
         const userHash = dmV2?.userHash
+            || extendedIdentity.userHash
             || (Array.isArray(info[0]) && typeof info[0][7] === 'string' ? info[0][7] : '');
         const isAdmin = Boolean(userInfo[2]);
         const { guardLevel, medalName, medalLevel } = extractDanmuPrivileges(parsed, info, dmV2);

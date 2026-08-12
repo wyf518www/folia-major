@@ -1,5 +1,5 @@
 import type { SongResult } from '../../types';
-import type { QueueViewerLayoutConfig } from '../../types/queueViewer';
+import type { QueueViewerLayoutConfig, QueueViewerScrollMode } from '../../types/queueViewer';
 
 // src/services/biliLive/biliLiveConfig.ts
 //
@@ -29,6 +29,18 @@ export const normalizeQueueViewerDimension = (key: QueueViewerDimensionKey, valu
     const [min, max] = ranges[key];
     return Math.min(max, Math.max(min, Math.floor(value)));
 };
+
+export const normalizeQueueViewerPosition = (value: number): number => (
+    Math.min(100, Math.max(0, Math.floor(value)))
+);
+
+export const normalizeQueueViewerScrollSpeed = (value: number): number => (
+    Math.min(120, Math.max(5, Math.floor(value)))
+);
+
+export const normalizeQueueViewerScrollMode = (value: unknown): QueueViewerScrollMode => (
+    value === 'ping-pong' ? 'ping-pong' : 'loop'
+);
 
 export interface BiliLiveConfig extends QueueViewerLayoutConfig {
     enabled: boolean;
@@ -79,11 +91,19 @@ export const DEFAULT_BILI_LIVE_CONFIG: BiliLiveConfig = {
     cooldownSeconds: -1,
     skipIdlePlaylist: true,
     showQueueList: true,
+    showQueueListHeader: true,
+    queueListMirrored: false,
+    queueListScrollMode: 'loop',
+    queueListScrollSpeed: 18,
     queueListWidth: 432,
     queueListHeight: 560,
+    queueListPositionX: 2,
+    queueListPositionY: 12,
     showNowPlayingCard: true,
     nowPlayingCardWidth: 608,
     nowPlayingCardHeight: 168,
+    nowPlayingCardPositionX: 98,
+    nowPlayingCardPositionY: 97,
 };
 
 const STORAGE_PREFIX = 'folia_bililive_';
@@ -107,11 +127,19 @@ const KEYS: Record<keyof BiliLiveConfig, string> = {
     cooldownSeconds: STORAGE_PREFIX + 'cooldown_seconds',
     skipIdlePlaylist: STORAGE_PREFIX + 'skip_idle_playlist',
     showQueueList: STORAGE_PREFIX + 'show_queue_list',
+    showQueueListHeader: STORAGE_PREFIX + 'show_queue_list_header',
+    queueListMirrored: STORAGE_PREFIX + 'queue_list_mirrored',
+    queueListScrollMode: STORAGE_PREFIX + 'queue_list_scroll_mode',
+    queueListScrollSpeed: STORAGE_PREFIX + 'queue_list_scroll_speed',
     queueListWidth: STORAGE_PREFIX + 'queue_list_width',
     queueListHeight: STORAGE_PREFIX + 'queue_list_height',
+    queueListPositionX: STORAGE_PREFIX + 'queue_list_position_x',
+    queueListPositionY: STORAGE_PREFIX + 'queue_list_position_y',
     showNowPlayingCard: STORAGE_PREFIX + 'show_now_playing_card',
     nowPlayingCardWidth: STORAGE_PREFIX + 'now_playing_card_width',
     nowPlayingCardHeight: STORAGE_PREFIX + 'now_playing_card_height',
+    nowPlayingCardPositionX: STORAGE_PREFIX + 'now_playing_card_position_x',
+    nowPlayingCardPositionY: STORAGE_PREFIX + 'now_playing_card_position_y',
 };
 
 const isBrowser = typeof window !== 'undefined';
@@ -186,11 +214,19 @@ export const getBiliLiveConfig = (): BiliLiveConfig => {
         cooldownSeconds: Math.max(-1, Math.floor(readNumber(KEYS.cooldownSeconds, DEFAULT_BILI_LIVE_CONFIG.cooldownSeconds))),
         skipIdlePlaylist: readBoolean(KEYS.skipIdlePlaylist, DEFAULT_BILI_LIVE_CONFIG.skipIdlePlaylist),
         showQueueList: readBoolean(KEYS.showQueueList, DEFAULT_BILI_LIVE_CONFIG.showQueueList),
+        showQueueListHeader: readBoolean(KEYS.showQueueListHeader, DEFAULT_BILI_LIVE_CONFIG.showQueueListHeader),
+        queueListMirrored: readBoolean(KEYS.queueListMirrored, DEFAULT_BILI_LIVE_CONFIG.queueListMirrored),
+        queueListScrollMode: normalizeQueueViewerScrollMode(readString(KEYS.queueListScrollMode, DEFAULT_BILI_LIVE_CONFIG.queueListScrollMode)),
+        queueListScrollSpeed: normalizeQueueViewerScrollSpeed(readNumber(KEYS.queueListScrollSpeed, DEFAULT_BILI_LIVE_CONFIG.queueListScrollSpeed)),
         queueListWidth: normalizeQueueViewerDimension('queueListWidth', readNumber(KEYS.queueListWidth, DEFAULT_BILI_LIVE_CONFIG.queueListWidth)),
         queueListHeight: normalizeQueueViewerDimension('queueListHeight', readNumber(KEYS.queueListHeight, DEFAULT_BILI_LIVE_CONFIG.queueListHeight)),
+        queueListPositionX: normalizeQueueViewerPosition(readNumber(KEYS.queueListPositionX, DEFAULT_BILI_LIVE_CONFIG.queueListPositionX)),
+        queueListPositionY: normalizeQueueViewerPosition(readNumber(KEYS.queueListPositionY, DEFAULT_BILI_LIVE_CONFIG.queueListPositionY)),
         showNowPlayingCard: readBoolean(KEYS.showNowPlayingCard, DEFAULT_BILI_LIVE_CONFIG.showNowPlayingCard),
         nowPlayingCardWidth: normalizeQueueViewerDimension('nowPlayingCardWidth', readNumber(KEYS.nowPlayingCardWidth, DEFAULT_BILI_LIVE_CONFIG.nowPlayingCardWidth)),
         nowPlayingCardHeight: normalizeQueueViewerDimension('nowPlayingCardHeight', readNumber(KEYS.nowPlayingCardHeight, DEFAULT_BILI_LIVE_CONFIG.nowPlayingCardHeight)),
+        nowPlayingCardPositionX: normalizeQueueViewerPosition(readNumber(KEYS.nowPlayingCardPositionX, DEFAULT_BILI_LIVE_CONFIG.nowPlayingCardPositionX)),
+        nowPlayingCardPositionY: normalizeQueueViewerPosition(readNumber(KEYS.nowPlayingCardPositionY, DEFAULT_BILI_LIVE_CONFIG.nowPlayingCardPositionY)),
     };
 };
 
@@ -200,11 +236,19 @@ export const getBiliLiveConfigSnapshot = (): BiliLiveConfig => configSnapshot;
 
 export const getQueueViewerLayoutConfig = (config: BiliLiveConfig): QueueViewerLayoutConfig => ({
     showQueueList: config.showQueueList,
+    showQueueListHeader: config.showQueueListHeader,
+    queueListMirrored: config.queueListMirrored,
+    queueListScrollMode: config.queueListScrollMode,
+    queueListScrollSpeed: config.queueListScrollSpeed,
     queueListWidth: config.queueListWidth,
     queueListHeight: config.queueListHeight,
+    queueListPositionX: config.queueListPositionX,
+    queueListPositionY: config.queueListPositionY,
     showNowPlayingCard: config.showNowPlayingCard,
     nowPlayingCardWidth: config.nowPlayingCardWidth,
     nowPlayingCardHeight: config.nowPlayingCardHeight,
+    nowPlayingCardPositionX: config.nowPlayingCardPositionX,
+    nowPlayingCardPositionY: config.nowPlayingCardPositionY,
 });
 
 /** Returns enabled providers in stable numeric-priority order. */
@@ -253,11 +297,19 @@ export const setBiliLiveConfig = (partial: Partial<BiliLiveConfig>): BiliLiveCon
     if (partial.cooldownSeconds !== undefined) writeField(KEYS.cooldownSeconds, Math.max(-1, Math.floor(partial.cooldownSeconds)));
     if (partial.skipIdlePlaylist !== undefined) writeField(KEYS.skipIdlePlaylist, partial.skipIdlePlaylist);
     if (partial.showQueueList !== undefined) writeField(KEYS.showQueueList, partial.showQueueList);
+    if (partial.showQueueListHeader !== undefined) writeField(KEYS.showQueueListHeader, partial.showQueueListHeader);
+    if (partial.queueListMirrored !== undefined) writeField(KEYS.queueListMirrored, partial.queueListMirrored);
+    if (partial.queueListScrollMode !== undefined) writeField(KEYS.queueListScrollMode, normalizeQueueViewerScrollMode(partial.queueListScrollMode));
+    if (partial.queueListScrollSpeed !== undefined) writeField(KEYS.queueListScrollSpeed, normalizeQueueViewerScrollSpeed(partial.queueListScrollSpeed));
     if (partial.queueListWidth !== undefined) writeField(KEYS.queueListWidth, normalizeQueueViewerDimension('queueListWidth', partial.queueListWidth));
     if (partial.queueListHeight !== undefined) writeField(KEYS.queueListHeight, normalizeQueueViewerDimension('queueListHeight', partial.queueListHeight));
+    if (partial.queueListPositionX !== undefined) writeField(KEYS.queueListPositionX, normalizeQueueViewerPosition(partial.queueListPositionX));
+    if (partial.queueListPositionY !== undefined) writeField(KEYS.queueListPositionY, normalizeQueueViewerPosition(partial.queueListPositionY));
     if (partial.showNowPlayingCard !== undefined) writeField(KEYS.showNowPlayingCard, partial.showNowPlayingCard);
     if (partial.nowPlayingCardWidth !== undefined) writeField(KEYS.nowPlayingCardWidth, normalizeQueueViewerDimension('nowPlayingCardWidth', partial.nowPlayingCardWidth));
     if (partial.nowPlayingCardHeight !== undefined) writeField(KEYS.nowPlayingCardHeight, normalizeQueueViewerDimension('nowPlayingCardHeight', partial.nowPlayingCardHeight));
+    if (partial.nowPlayingCardPositionX !== undefined) writeField(KEYS.nowPlayingCardPositionX, normalizeQueueViewerPosition(partial.nowPlayingCardPositionX));
+    if (partial.nowPlayingCardPositionY !== undefined) writeField(KEYS.nowPlayingCardPositionY, normalizeQueueViewerPosition(partial.nowPlayingCardPositionY));
 
     const next = getBiliLiveConfig();
     configSnapshot = next;

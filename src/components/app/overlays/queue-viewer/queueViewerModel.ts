@@ -42,7 +42,20 @@ const buildEntry = (
     };
 };
 
-// Orders the viewer from the active song forward while keeping Bilibili requester metadata.
+const getPendingRequests = (
+    requestQueue: QueueViewerRequestItem[],
+    currentSongKey: string | null,
+): QueueViewerRequestItem[] => requestQueue.filter(item => item.songKey !== currentSongKey);
+
+export const getQueueViewerPendingRequestCount = (
+    currentSong: SongResult | null,
+    requestQueue: QueueViewerRequestItem[],
+): number => getPendingRequests(
+    requestQueue,
+    currentSong ? getPlaybackSongKey(currentSong) : null,
+).length;
+
+// Orders the viewer from the next song forward while keeping Bilibili requester metadata.
 export const buildQueueViewerEntries = ({
     currentSong,
     playQueue,
@@ -60,28 +73,26 @@ export const buildQueueViewerEntries = ({
     const currentIndex = currentSongKey
         ? playQueue.findIndex(song => getPlaybackSongKey(song) === currentSongKey)
         : -1;
-    const remainingSongs = currentIndex >= 0
-        ? playQueue.slice(currentIndex)
-        : [
-            ...(currentSong ? [currentSong] : []),
-            ...playQueue.filter(song => getPlaybackSongKey(song) !== currentSongKey),
-        ];
+    const upcomingSongs = currentIndex >= 0
+        ? playQueue.slice(currentIndex + 1)
+        : playQueue.filter(song => getPlaybackSongKey(song) !== currentSongKey);
+    const pendingRequests = getPendingRequests(requestQueue, currentSongKey);
 
-    if (requestQueue.length === 0) {
-        return remainingSongs
+    if (pendingRequests.length === 0) {
+        return upcomingSongs
             .slice(0, 1)
-            .map(song => buildEntry(song, requesterFallback, getPlaybackSongKey(song) === currentSongKey));
+            .map(song => buildEntry(song, requesterFallback, false));
     }
 
-    const playbackOrder = new Map(remainingSongs.map((song, index) => [getPlaybackSongKey(song), index]));
-    return [...requestQueue]
+    const playbackOrder = new Map(upcomingSongs.map((song, index) => [getPlaybackSongKey(song), index]));
+    return pendingRequests
         .sort((left, right) => (
             (playbackOrder.get(left.songKey) ?? Number.MAX_SAFE_INTEGER)
             - (playbackOrder.get(right.songKey) ?? Number.MAX_SAFE_INTEGER)
             || left.ts - right.ts
         ))
         .slice(0, limit)
-        .map(item => buildEntry(item.song, item.uname || requesterFallback, item.songKey === currentSongKey));
+        .map(item => buildEntry(item.song, item.uname || requesterFallback, false));
 };
 
 export const getQueueViewerRequester = (

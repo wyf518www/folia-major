@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { MotionValue } from 'framer-motion';
 import { loadOnlineSongAudioSource, loadOnlineSongLyrics } from '../services/onlinePlayback';
-import { getSongReplacement, isSongUnavailable } from '../services/onlineMusic/songAvailability';
+import { isSongUnavailable } from '../services/onlineMusic/songAvailability';
 import { getSongResourceCacheKey } from '../services/onlineMusic/resourceKeys';
 import { omni } from '../services/onlineMusic/omni';
 import { getCachedSongCoverUrl, hasCachedSongAudio } from '../services/onlineMusic/resourceCache';
@@ -28,6 +28,10 @@ import type { SearchReturnView, SearchSource } from '../stores/useSearchNavigati
 import { dispatchSearchTrackAction } from '../components/app/search/searchTrackActions';
 import { getProviderSongMetadata } from '../services/onlineMusic/songMetadata';
 import { buildBiliLivePlaybackQueue } from '../services/biliLive/biliLiveQueue';
+import {
+    buildUnavailableReplacementQueue,
+    resolveUnavailablePlaybackReplacement,
+} from '../components/app/playback/unavailableReplacement';
 
 // src/hooks/usePlaybackQueueController.ts
 
@@ -324,72 +328,26 @@ export function usePlaybackQueueController({
         return null;
     }, [isQueueSongPlayable, loopMode]);
 
-    const buildQueueWithReplacementSong = useCallback((
-        queue: SongResult[],
-        originalSong: SongResult,
-        replacementSong: SongResult
-    ) => {
-        const normalizedQueue = queue.length > 0 ? queue : [originalSong];
-        const replacedQueue = normalizedQueue.flatMap((queuedSong) => {
-            if (isLocalPlaybackSong(queuedSong) || isNavidromePlaybackSong(queuedSong)) {
-                return [queuedSong];
-            }
-
-            if (getPlaybackSongKey(queuedSong) === getPlaybackSongKey(originalSong)) {
-                return [replacementSong];
-            }
-
-            if (isSongUnavailable(queuedSong)) {
-                return [];
-            }
-
-            return [queuedSong];
-        });
-
-        if (replacedQueue.length === 0) {
-            return [replacementSong];
-        }
-
-        if (!replacedQueue.some(queuedSong => (
-            getPlaybackSongKey(queuedSong) === getPlaybackSongKey(replacementSong)
-        ))) {
-            replacedQueue.push(replacementSong);
-        }
-
-        return replacedQueue;
-    }, []);
-
     const handleMarkedUnavailableSong = useCallback(async (
         song: SongResult,
-        queue: SongResult[],
-        isFmCall: boolean,
-        options: PlaybackNavigationOptions
+        queue: SongResult[]
     ) => {
         setIsLyricsLoading(false);
         setStatusMsg({ type: 'info', text: t('status.loadingSong') });
         try {
-            const replacement = await getSongReplacement(song);
+            const replacement = await resolveUnavailablePlaybackReplacement(song, queue);
 
-            if (!replacement || !replacement.song || isSongUnavailable(replacement.song)) {
+            if (!replacement) {
                 setStatusMsg({ type: 'error', text: t('status.songUnavailable') });
-                return true;
+                return null;
             }
 
             setStatusMsg(null);
-            setPendingUnavailableReplacement({
-                originalSong: song,
-                replacementSong: replacement.song,
-                replacementSongId: replacement.song.id,
-                typeDesc: replacement.label,
-                queue,
-                isFmCall,
-                options,
-            });
-            return true;
+            return replacement;
         } catch (error) {
-            console.error('[App] Failed to load replacement song before dialog:', error);
+            console.error('[App] Failed to load replacement song automatically:', error);
             setStatusMsg({ type: 'error', text: t('status.playbackError') });
-            return true;
+            return null;
         }
     }, [t, setIsLyricsLoading, setStatusMsg]);
 
@@ -473,9 +431,11 @@ export function usePlaybackQueueController({
         playbackAutoSkipCountRef.current = skipCount;
 
         if (!isLocal && !isNavidrome && isSongUnavailable(song)) {
-            if (await handleMarkedUnavailableSong(song, queueContext, isFmCall, options)) {
-                return;
+            const replacement = await handleMarkedUnavailableSong(song, queueContext);
+            if (replacement && isLatestPlaybackRequest()) {
+                await playSong(replacement.song, replacement.queue, isFmCall, options);
             }
+            return;
         }
 
         if (isLocal) {
@@ -844,13 +804,13 @@ export function usePlaybackQueueController({
                 return;
             }
 
-            const replacementQueue = buildQueueWithReplacementSong(queue, originalSong, replacementSong);
+            const replacementQueue = buildUnavailableReplacementQueue(queue, originalSong, replacementSong);
             await playSong(replacementSong, replacementQueue, isFmCall, options);
         } catch (error) {
             console.error('[App] Failed to load replacement song:', error);
             setStatusMsg({ type: 'error', text: t('status.playbackError') });
         }
-    }, [buildQueueWithReplacementSong, pendingUnavailableReplacement, playSong, setStatusMsg, t]);
+    }, [pendingUnavailableReplacement, playSong, setStatusMsg, t]);
 
     const handleSearchResultAddToQueue = useCallback((track: UnifiedSong) => {
         dispatchSearchTrackAction(track, {

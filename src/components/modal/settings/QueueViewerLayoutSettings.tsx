@@ -11,9 +11,18 @@ type QueueViewerLayoutSettingsProps = {
     settingsCardClass: string;
 };
 
-type DimensionKey = 'queueListWidth' | 'queueListHeight' | 'nowPlayingCardWidth' | 'nowPlayingCardHeight';
+type LayoutNumberKey =
+    | 'queueListWidth'
+    | 'queueListHeight'
+    | 'queueListPositionX'
+    | 'queueListPositionY'
+    | 'queueListScrollSpeed'
+    | 'nowPlayingCardWidth'
+    | 'nowPlayingCardHeight'
+    | 'nowPlayingCardPositionX'
+    | 'nowPlayingCardPositionY';
 
-type DimensionInputProps = {
+type NumberInputProps = {
     label: string;
     min: number;
     max: number;
@@ -21,7 +30,7 @@ type DimensionInputProps = {
     onCommit: (value: number) => void;
 };
 
-const DimensionInput: React.FC<DimensionInputProps> = ({ label, min, max, value, onCommit }) => {
+const NumberInput: React.FC<NumberInputProps> = ({ label, min, max, value, onCommit }) => {
     const [draft, setDraft] = useState(String(value));
     useEffect(() => setDraft(String(value)), [value]);
     // Commits only on blur so replacing the whole number does not clamp the first typed digit.
@@ -56,8 +65,8 @@ const DimensionInput: React.FC<DimensionInputProps> = ({ label, min, max, value,
 
 const QueueViewerLayoutSettings: React.FC<QueueViewerLayoutSettingsProps> = ({ config, onChange, settingsCardClass }) => {
     const { t } = useTranslation();
-    const dimensionInput = (key: DimensionKey, label: string, min: number, max: number) => (
-        <DimensionInput
+    const numberInput = (key: LayoutNumberKey, label: string, min: number, max: number) => (
+        <NumberInput
             key={key}
             label={label}
             min={min}
@@ -79,9 +88,36 @@ const QueueViewerLayoutSettings: React.FC<QueueViewerLayoutSettingsProps> = ({ c
                         label={t('biliLive.showQueueList')}
                         onChange={(showQueueList) => onChange({ showQueueList })}
                     />
+                    <BiliLiveToggleField
+                        checked={config.showQueueListHeader}
+                        label={t('biliLive.showQueueListHeader')}
+                        onChange={(showQueueListHeader) => onChange({ showQueueListHeader })}
+                    />
+                    <BiliLiveToggleField
+                        checked={config.queueListMirrored}
+                        label={t('biliLive.mirrorQueueList')}
+                        onChange={(queueListMirrored) => onChange({ queueListMirrored })}
+                    />
                     <div className="grid grid-cols-2 gap-2">
-                        {dimensionInput('queueListWidth', t('biliLive.widthPx'), 280, 900)}
-                        {dimensionInput('queueListHeight', t('biliLive.maxHeightPx'), 220, 900)}
+                        <label className="space-y-1">
+                            <span className="text-[11px] opacity-60" style={{ color: 'var(--text-secondary)' }}>{t('biliLive.queueListScrollMode')}</span>
+                            <select
+                                value={config.queueListScrollMode}
+                                onChange={(event) => onChange({ queueListScrollMode: event.target.value as BiliLiveConfig['queueListScrollMode'] })}
+                                className={biliLiveFieldClass}
+                                style={{ color: 'var(--text-primary)' }}
+                            >
+                                <option value="ping-pong">{t('biliLive.queueListScrollModePingPong')}</option>
+                                <option value="loop">{t('biliLive.queueListScrollModeLoop')}</option>
+                            </select>
+                        </label>
+                        {numberInput('queueListScrollSpeed', t('biliLive.queueListScrollSpeed'), 5, 120)}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                        {numberInput('queueListWidth', t('biliLive.widthPx'), 280, 900)}
+                        {numberInput('queueListHeight', t('biliLive.maxHeightPx'), 220, 900)}
+                        {numberInput('queueListPositionX', t('biliLive.positionXPercent'), 0, 100)}
+                        {numberInput('queueListPositionY', t('biliLive.positionYPercent'), 0, 100)}
                     </div>
                 </div>
                 <div className="rounded-xl border border-white/10 p-3 space-y-3">
@@ -91,8 +127,10 @@ const QueueViewerLayoutSettings: React.FC<QueueViewerLayoutSettingsProps> = ({ c
                         onChange={(showNowPlayingCard) => onChange({ showNowPlayingCard })}
                     />
                     <div className="grid grid-cols-2 gap-2">
-                        {dimensionInput('nowPlayingCardWidth', t('biliLive.widthPx'), 320, 1000)}
-                        {dimensionInput('nowPlayingCardHeight', t('biliLive.heightPx'), 132, 400)}
+                        {numberInput('nowPlayingCardWidth', t('biliLive.widthPx'), 320, 1000)}
+                        {numberInput('nowPlayingCardHeight', t('biliLive.heightPx'), 132, 400)}
+                        {numberInput('nowPlayingCardPositionX', t('biliLive.positionXPercent'), 0, 100)}
+                        {numberInput('nowPlayingCardPositionY', t('biliLive.positionYPercent'), 0, 100)}
                     </div>
                 </div>
             </div>

@@ -240,6 +240,39 @@ describe('Bilibili danmaku frame parsing', () => {
         });
     });
 
+    it('resolves a masked uid=0 nickname from the new extension extra user_hash', async () => {
+        const fetchMock = vi.fn().mockImplementation((url: string) => {
+            const name = url.includes('mid=100025874') ? '雷鸣完整用户名' : '不匹配用户';
+            return Promise.resolve({
+                ok: true,
+                json: vi.fn().mockResolvedValue({ code: 0, data: { card: { name } } }),
+            });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const send = vi.fn();
+        const controller = new BiliLiveDanmuController({ isDestroyed: () => false, send });
+        const command = buildPacket(5, 0, JSON.stringify({
+            cmd: 'DANMU_MSG',
+            info: [
+                [0, 1, 25, 0, 0, 0, 0, '', 0, 0, 0, '', 0, '{}', '{}', {
+                    extra: JSON.stringify({ user_hash: '71483261' }),
+                }],
+                '点歌 Never Gonna Give You Up',
+                [0, '雷***', 0],
+            ],
+        }));
+
+        controller.parseFrames(command);
+
+        await vi.waitFor(() => {
+            expect(send).toHaveBeenCalledWith('bili-live:danmu', expect.objectContaining({
+                text: '点歌 Never Gonna Give You Up',
+                uname: '雷鸣完整用户名',
+                uid: 100025874,
+            }));
+        });
+    });
+
     it('forwards uid, moderator, and anchor identities for control commands', () => {
         const send = vi.fn();
         const controller = new BiliLiveDanmuController({ isDestroyed: () => false, send });

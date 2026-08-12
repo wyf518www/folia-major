@@ -21,9 +21,9 @@ const QueueViewerEntryRow: React.FC<QueueViewerEntryRowProps> = ({
     emphasized = false,
 }) => (
     <li
-        className="flex items-center gap-3 rounded-[20px] border px-3 py-2.5 transition-colors"
+        className="flex items-center gap-3 rounded-[20px] border px-3 py-2.5 backdrop-blur-2xl transition-colors"
         style={{
-            background: emphasized ? palette.surfaceStrong : palette.surface,
+            background: palette.surfaceStrong,
             borderColor: emphasized ? palette.accent : palette.border,
             boxShadow: emphasized ? `0 12px 30px ${palette.accentSoft}` : undefined,
         }}

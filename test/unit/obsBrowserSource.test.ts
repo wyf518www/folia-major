@@ -26,11 +26,19 @@ describe('obsBrowserSource utilities', () => {
             ts: 1,
         }], {
             showQueueList: true,
+            showQueueListHeader: false,
+            queueListMirrored: true,
+            queueListScrollMode: 'ping-pong',
+            queueListScrollSpeed: 32,
             queueListWidth: 500,
             queueListHeight: 600,
+            queueListPositionX: 25,
+            queueListPositionY: 30,
             showNowPlayingCard: false,
             nowPlayingCardWidth: 700,
             nowPlayingCardHeight: 180,
+            nowPlayingCardPositionX: 75,
+            nowPlayingCardPositionY: 80,
         });
 
         expect(queueViewer.currentSong).toBe(song);
@@ -40,7 +48,13 @@ describe('obsBrowserSource utilities', () => {
             uname: '完整用户名',
         });
         expect(queueViewer.layoutConfig).toMatchObject({
+            showQueueListHeader: false,
+            queueListMirrored: true,
+            queueListScrollMode: 'ping-pong',
+            queueListScrollSpeed: 32,
             queueListWidth: 500,
+            queueListPositionX: 25,
+            nowPlayingCardPositionY: 80,
             showNowPlayingCard: false,
         });
     });

@@ -15,7 +15,12 @@ import {
 } from '../../../../services/biliLive/biliLiveConfig';
 import QueueViewerList, { type QueueViewerPalette } from './QueueViewerList';
 import NowPlayingViewerCard from './NowPlayingViewerCard';
-import { buildQueueViewerEntries, getQueueViewerRequester, type QueueViewerRequestItem } from './queueViewerModel';
+import {
+    buildQueueViewerEntries,
+    getQueueViewerPendingRequestCount,
+    getQueueViewerRequester,
+    type QueueViewerRequestItem,
+} from './queueViewerModel';
 
 // src/components/app/overlays/queue-viewer/QueueViewerOverlay.tsx
 
@@ -53,7 +58,8 @@ const QueueViewerOverlay: React.FC<QueueViewerOverlayProps> = ({
         getBiliLiveConfigSnapshot,
         getBiliLiveConfigSnapshot,
     );
-    const effectiveLayout = layoutConfig ?? getQueueViewerLayoutConfig(storedBiliLiveConfig);
+    const storedLayout = getQueueViewerLayoutConfig(storedBiliLiveConfig);
+    const effectiveLayout = layoutConfig ? { ...storedLayout, ...layoutConfig } : storedLayout;
     const requesterFallback = t('queueViewer.requesterFallback');
     const effectiveRequestQueue = requestQueue ?? biliLiveStatus.requestQueue;
     const entries = useMemo(() => buildQueueViewerEntries({
@@ -62,6 +68,7 @@ const QueueViewerOverlay: React.FC<QueueViewerOverlayProps> = ({
         requestQueue: effectiveRequestQueue,
         requesterFallback,
     }), [currentSong, effectiveRequestQueue, playQueue, requesterFallback]);
+    const pendingRequestCount = getQueueViewerPendingRequestCount(currentSong, effectiveRequestQueue);
     const requester = getQueueViewerRequester(currentSong, effectiveRequestQueue, requesterFallback);
     const palette = useMemo<QueueViewerPalette>(() => ({
         surface: colorWithAlpha(theme.backgroundColor, isDaylight ? 0.72 : 0.64),
@@ -82,31 +89,41 @@ const QueueViewerOverlay: React.FC<QueueViewerOverlayProps> = ({
         >
             {effectiveLayout.showQueueList && (
                 <div
-                    className="absolute left-4 top-[max(5.5rem,11vh)] sm:left-6"
+                    className="absolute"
                     style={{
                         width: `min(${effectiveLayout.queueListWidth}px, calc(100vw - 2rem))`,
+                        left: `${effectiveLayout.queueListPositionX}%`,
+                        top: `${effectiveLayout.queueListPositionY}%`,
+                        transform: `translate(-${effectiveLayout.queueListPositionX}%, -${effectiveLayout.queueListPositionY}%)`,
                     }}
                 >
                     <QueueViewerList
                         entries={entries}
                         palette={palette}
                         title={t('queueViewer.queueTitle')}
-                        countLabel={effectiveRequestQueue.length > 0
+                        countLabel={pendingRequestCount > 0
                             ? t('queueViewer.queueCount', { count: entries.length })
                             : t('queueViewer.noRequests')}
                         emptyText={t('queueViewer.emptyQueue')}
                         playingBadge={t('queueViewer.playingBadge')}
                         maxHeight={`min(${effectiveLayout.queueListHeight}px, calc(100vh - max(7rem, 14vh)))`}
+                        showHeader={effectiveLayout.showQueueListHeader}
+                        mirrored={effectiveLayout.queueListMirrored}
+                        scrollMode={effectiveLayout.queueListScrollMode}
+                        scrollSpeed={effectiveLayout.queueListScrollSpeed}
                     />
                 </div>
             )}
 
             {effectiveLayout.showNowPlayingCard && (
                 <div
-                    className="absolute bottom-6 right-4 sm:right-6"
+                    className="absolute"
                     style={{
                         width: `min(${effectiveLayout.nowPlayingCardWidth}px, calc(100vw - 2rem))`,
                         height: `min(${effectiveLayout.nowPlayingCardHeight}px, calc(100vh - 3rem))`,
+                        left: `${effectiveLayout.nowPlayingCardPositionX}%`,
+                        top: `${effectiveLayout.nowPlayingCardPositionY}%`,
+                        transform: `translate(-${effectiveLayout.nowPlayingCardPositionX}%, -${effectiveLayout.nowPlayingCardPositionY}%)`,
                     }}
                 >
                     <NowPlayingViewerCard
