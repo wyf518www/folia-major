@@ -54,8 +54,8 @@ const QueueViewerList: React.FC<QueueViewerListProps> = ({
                     <ListMusic size={18} style={{ color: palette.accent }} />
                 </span>
                 <div className="min-w-0">
-                    <h2 className="truncate text-sm font-semibold tracking-[0.08em]" style={{ color: palette.text }}>{title}</h2>
-                    <p className="text-[11px]" style={{ color: palette.mutedText }}>{countLabel}</p>
+                    <h2 className="truncate text-base font-semibold tracking-[0.08em]" style={{ color: palette.text }}>{title}</h2>
+                    <p className="text-[13px]" style={{ color: palette.mutedText }}>{countLabel}</p>
                 </div>
             </div>
             <Radio size={16} className="shrink-0 animate-pulse" style={{ color: palette.accent }} />
@@ -84,7 +84,7 @@ const QueueViewerList: React.FC<QueueViewerListProps> = ({
 
             {entries.length === 0 ? (
                 <div
-                    className="grid min-h-28 place-items-center rounded-[20px] border px-5 text-center text-sm backdrop-blur-2xl"
+                    className="grid min-h-28 place-items-center rounded-[20px] border px-5 text-center text-base backdrop-blur-2xl"
                     style={{ background: palette.surfaceStrong, borderColor: palette.border, color: palette.mutedText }}
                 >
                     {emptyText}

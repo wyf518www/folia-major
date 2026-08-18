@@ -29,24 +29,24 @@ const QueueViewerEntryRow: React.FC<QueueViewerEntryRowProps> = ({
         }}
     >
         <span
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-xs font-semibold tabular-nums"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-sm font-semibold tabular-nums"
             style={{ background: palette.accentSoft, color: palette.accent }}
         >
             {position}
         </span>
         <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-                <p className="truncate text-sm font-semibold" style={{ color: palette.text }}>{entry.title}</p>
+                <p className="truncate text-base font-semibold" style={{ color: palette.text }}>{entry.title}</p>
                 {entry.isPlaying && (
-                    <span className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold tracking-wide" style={{ background: palette.accentSoft, color: palette.accent }}>
+                    <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide" style={{ background: palette.accentSoft, color: palette.accent }}>
                         {playingBadge}
                     </span>
                 )}
             </div>
-            <div className="mt-1 flex items-center justify-between gap-2 text-[11px]" style={{ color: palette.mutedText }}>
+            <div className="mt-1 flex items-center justify-between gap-2 text-[13px]" style={{ color: palette.mutedText }}>
                 <span className="truncate">{entry.artist || entry.album}</span>
-                <span className="flex max-w-[46%] shrink-0 items-center gap-1 truncate rounded-full px-2 py-0.5" style={{ background: palette.accentSoft, color: palette.accent }}>
-                    <UserRound size={10} />
+                <span className="flex max-w-[46%] shrink-0 items-center gap-1 truncate rounded-full px-2 py-0.5" style={{ background: palette.accentSoft, color: palette.text }}>
+                    <UserRound size={12} />
                     <span className="truncate">{entry.requester}</span>
                 </span>
             </div>

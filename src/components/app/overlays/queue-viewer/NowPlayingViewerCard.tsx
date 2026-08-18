@@ -60,22 +60,22 @@ const NowPlayingViewerCard: React.FC<NowPlayingViewerCardProps> = ({
                 </div>
 
                 <div className="min-w-0 flex-1 py-1">
-                    <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: palette.accent }}>
-                        <Disc3 size={13} className={currentSong ? 'animate-spin' : ''} style={{ animationDuration: '5s' }} />
+                    <div className="mb-2 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.18em]" style={{ color: palette.accent }}>
+                        <Disc3 size={15} className={currentSong ? 'animate-spin' : ''} style={{ animationDuration: '5s' }} />
                         {nowPlayingText}
                     </div>
-                    <h2 className="truncate text-xl font-semibold" style={{ color: palette.text }}>{currentSong?.name || noTrackText}</h2>
-                    <p className="mt-1 truncate text-sm" style={{ color: palette.mutedText }}>{[artist, album].filter(Boolean).join(' · ') || noTrackText}</p>
+                    <h2 className="truncate text-2xl font-semibold" style={{ color: palette.text }}>{currentSong?.name || noTrackText}</h2>
+                    <p className="mt-1 truncate text-base" style={{ color: palette.mutedText }}>{[artist, album].filter(Boolean).join(' · ') || noTrackText}</p>
                     {currentSong && (
-                        <div className="mt-3 flex items-center gap-1.5 text-xs" style={{ color: palette.accent }}>
-                            <UserRound size={13} />
+                        <div className="mt-3 flex items-center gap-1.5 text-sm" style={{ color: palette.text }}>
+                            <UserRound size={15} />
                             <span className="truncate">{requester}</span>
                         </div>
                     )}
                 </div>
             </div>
 
-            <div className="relative mt-4 flex items-center gap-3 text-[11px] tabular-nums" style={{ color: palette.mutedText }}>
+            <div className="relative mt-4 flex items-center gap-3 text-[13px] tabular-nums" style={{ color: palette.mutedText }}>
                 <span className="w-9 text-right">{formatViewerTime(currentSecond)}</span>
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: palette.accentSoft }}>
                     <motion.div className="h-full origin-left rounded-full" style={{ background: palette.accent, scaleX: progress }} />

@@ -168,21 +168,51 @@ export const useBiliLiveSongRequest = ({
         const searchErrors: string[] = [];
         let successfulSearch = false;
         let selectedProvider: string | undefined;
-        for (const provider of providers) {
-            try {
-                // Search in priority order and stop at the first source with results.
-                const page = await omni.searchProviderSongs(provider, keyword, {
-                    limit: Math.max(cfg.limit, 5),
-                    offset: 0,
-                });
-                successfulSearch = true;
-                if (page.items.length > 0) {
-                    items = page.items;
-                    selectedProvider = provider;
-                    break;
+
+        // "点歌 1460946254" — long purely-numeric keywords are provider song IDs
+        // (NetEase IDs are 6+ digits). Searching the digits as text returns
+        // unrelated titles (e.g. "2046"), so resolve the ID directly and only
+        // fall back to a text search when no provider recognizes it. Short
+        // numerics like "2046" are still treated as song titles.
+        const songIdKeyword = /^\d{6,}$/.test(keyword) ? keyword : null;
+        if (songIdKeyword) {
+            for (const provider of providers) {
+                try {
+                    const detail = await omni.getSongDetail(provider, songIdKeyword);
+                    const detailMediaId = detail?.sourceRef?.kind === 'online'
+                        ? String(detail.sourceRef.mediaId)
+                        : undefined;
+                    // The API echoes bare { id } stubs for unknown IDs, so require
+                    // a real-looking song whose media id matches the request.
+                    if (detail && detailMediaId === songIdKeyword && detail.artists.length > 0 && detail.name !== 'Unknown Song') {
+                        items = [detail];
+                        selectedProvider = provider;
+                        successfulSearch = true;
+                        break;
+                    }
+                } catch {
+                    // Not a valid song id on this provider — try the next one.
                 }
-            } catch (error) {
-                searchErrors.push(`${provider}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }
+
+        if (items.length === 0) {
+            for (const provider of providers) {
+                try {
+                    // Search in priority order and stop at the first source with results.
+                    const page = await omni.searchProviderSongs(provider, keyword, {
+                        limit: Math.max(cfg.limit, 5),
+                        offset: 0,
+                    });
+                    successfulSearch = true;
+                    if (page.items.length > 0) {
+                        items = page.items;
+                        selectedProvider = provider;
+                        break;
+                    }
+                } catch (error) {
+                    searchErrors.push(`${provider}: ${error instanceof Error ? error.message : String(error)}`);
+                }
             }
         }
         if (providers.length === 0 || (!successfulSearch && searchErrors.length > 0)) {
