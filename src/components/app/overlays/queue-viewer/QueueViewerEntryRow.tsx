@@ -25,7 +25,6 @@ const QueueViewerEntryRow: React.FC<QueueViewerEntryRowProps> = ({
         style={{
             background: palette.surfaceStrong,
             borderColor: emphasized ? palette.accent : palette.border,
-            boxShadow: emphasized ? `0 12px 30px ${palette.accentSoft}` : undefined,
         }}
     >
         <span
