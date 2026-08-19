@@ -162,6 +162,38 @@ export const canSkipBiliLiveSong = ({
     isAdmin || isAnchor || Boolean(currentRequest && isSameRequester(currentRequest, requester))
 );
 
+/** Same ownership rule as skipping, applied to the request targeted by 删除 N. */
+export const canDeleteBiliLiveSong = canSkipBiliLiveSong;
+
+/**
+ * Resolves the Nth row of the queue viewer ("删除 N"): pending requests in
+ * upcoming playback order, with arrival time as the tiebreak — the same
+ * ordering buildQueueViewerEntries renders, minus the currently playing song
+ * (it has no list number; viewers use 切歌 for it).
+ */
+export const findBiliLiveRequestByViewerPosition = (
+    requestQueue: BiliLiveRequestQueueItem[],
+    currentSong: SongResult | null,
+    playQueue: SongResult[],
+    position: number,
+): BiliLiveRequestQueueItem | null => {
+    if (!Number.isInteger(position) || position < 1) return null;
+    const currentSongKey = currentSong ? getPlaybackSongKey(currentSong) : null;
+    const currentIndex = currentSongKey
+        ? playQueue.findIndex(song => getPlaybackSongKey(song) === currentSongKey)
+        : -1;
+    const upcomingSongs = currentIndex >= 0 ? playQueue.slice(currentIndex + 1) : playQueue;
+    const playbackOrder = new Map(upcomingSongs.map((song, index) => [getPlaybackSongKey(song), index]));
+    const pending = requestQueue
+        .filter(item => item.songKey !== currentSongKey && item.status !== 'playing')
+        .sort((left, right) => (
+            (playbackOrder.get(left.songKey) ?? Number.MAX_SAFE_INTEGER)
+                - (playbackOrder.get(right.songKey) ?? Number.MAX_SAFE_INTEGER)
+            || left.ts - right.ts
+        ));
+    return pending[position - 1] ?? null;
+};
+
 export const isBiliLiveSongAlreadyActive = (
     requestQueue: BiliLiveRequestQueueItem[],
     currentSong: SongResult | null,

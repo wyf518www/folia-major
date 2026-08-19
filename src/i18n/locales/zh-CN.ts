@@ -66,6 +66,9 @@ export default {
     "skipped": "{{uname}} 已切歌",
     "skipDenied": "{{uname}} 只能切掉自己正在播放的点歌",
     "skipNoSong": "当前没有歌曲可以切换",
+    "deleted": "{{uname}} 已删除点歌「{{title}}」",
+    "deleteNotFound": "点歌列表里没有第 {{position}} 首歌",
+    "deleteDenied": "{{uname}} 只能删除自己点的歌",
     "connectionError": "B站连接出错：{{error}}"
   },
   "queueViewer": {

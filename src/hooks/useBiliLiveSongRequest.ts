@@ -31,9 +31,11 @@ import {
 } from '../services/biliLive/biliLiveConfig';
 import {
     canBiliLiveRequesterRequest,
+    canDeleteBiliLiveSong,
     canSkipBiliLiveSong,
     createBiliLiveRequestQueueItem,
     findLatestCancellableBiliLiveRequest,
+    findBiliLiveRequestByViewerPosition,
     getBiliLiveRequestRejection,
     getBiliLiveCooldownRemaining,
     isBiliLiveSongAlreadyActive,
@@ -99,6 +101,7 @@ export const useBiliLiveSongRequest = ({
     const setStatusMessageRef = useRef(setStatusMessage);
     const searchConfigRef = useRef<BiliLiveConfig>(config);
     const currentSongRef = useRef<SongResult | null>(currentSong);
+    const playQueueRef = useRef<SongResult[]>(playQueue);
     const playerStateRef = useRef<PlayerState>(playerState);
     const dedupeRef = useRef<Map<string, number>>(new Map());
     const inFlightRef = useRef<Set<string>>(new Set());
@@ -116,6 +119,7 @@ export const useBiliLiveSongRequest = ({
     setStatusMessageRef.current = setStatusMessage;
     searchConfigRef.current = config;
     currentSongRef.current = currentSong;
+    playQueueRef.current = playQueue;
     playerStateRef.current = playerState;
 
     // Subscribe to config changes from the settings UI.
@@ -356,6 +360,47 @@ export const useBiliLiveSongRequest = ({
             }
             skipBiliLiveCurrentSongRef.current();
             flashStatus({ type: 'success', text: t('biliLive.skipped', { uname }) });
+            return;
+        }
+
+        if (command.type === 'delete') {
+            const target = findBiliLiveRequestByViewerPosition(
+                requestQueueRef.current,
+                currentSongRef.current,
+                playQueueRef.current,
+                command.position,
+            );
+            if (!target) {
+                flashStatus({ type: 'info', text: t('biliLive.deleteNotFound', { uname, position: command.position }) });
+                return;
+            }
+            const canDelete = canDeleteBiliLiveSong({
+                currentRequest: target,
+                requester,
+                isAdmin: danmu.isAdmin,
+                isAnchor: danmu.isAnchor,
+            });
+            // eslint-disable-next-line no-console
+            console.log('[BiliLiveHook] delete decision', {
+                uid: danmu.uid,
+                uname,
+                position: command.position,
+                targetTitle: target.song.name,
+                ownerUid: target.requesterUid,
+                ownerName: target.uname,
+                isAdmin: danmu.isAdmin,
+                isAnchor: danmu.isAnchor,
+                allowed: canDelete,
+            });
+            if (!canDelete) {
+                flashStatus({ type: 'info', text: t('biliLive.deleteDenied', { uname }) });
+                return;
+            }
+            removeBiliLiveSongsFromQueueRef.current([target.song]);
+            requestOwnersBySongKeyRef.current.delete(target.songKey);
+            commitRequestQueue(requestQueueRef.current.filter(item => item.id !== target.id));
+            dedupeRef.current.delete(target.keyword);
+            flashStatus({ type: 'success', text: t('biliLive.deleted', { title: target.song.name, uname }) });
             return;
         }
 

@@ -15,8 +15,10 @@ import {
     BILI_LIVE_MAX_REQUESTS,
     buildBiliLivePlaybackQueue,
     canBiliLiveRequesterRequest,
+    canDeleteBiliLiveSong,
     canSkipBiliLiveSong,
     createBiliLiveRequestQueueItem,
+    findBiliLiveRequestByViewerPosition,
     findLatestCancellableBiliLiveRequest,
     getBiliLiveRequestRejection,
     getBiliLiveCooldownRemaining,
@@ -229,6 +231,67 @@ describe('Bilibili song request queue', () => {
         })).toBe(true);
         expect(canSkipBiliLiveSong({
             currentRequest: null,
+            requester: { uid: 300, uname: '主播' },
+            isAdmin: false,
+            isAnchor: true,
+        })).toBe(true);
+    });
+
+    it('parses delete commands with optional spacing and ignores malformed ones', () => {
+        expect(parseBiliLiveDanmuCommand('删除 2', '点歌,song')).toEqual({ type: 'delete', position: 2 });
+        expect(parseBiliLiveDanmuCommand('/删除1', '点歌,song')).toEqual({ type: 'delete', position: 1 });
+        expect(parseBiliLiveDanmuCommand('删除 12', '点歌,song')).toEqual({ type: 'delete', position: 12 });
+        expect(parseBiliLiveDanmuCommand('删除', '点歌,song')).toBeNull();
+        expect(parseBiliLiveDanmuCommand('删除 abc', '点歌,song')).toBeNull();
+    });
+
+    it('resolves 删除 N against the queue viewer ordering and skips the playing song', () => {
+        const playing = createBiliLiveRequestQueueItem({
+            song: createSong(1), uname: '甲', keyword: 'one', status: 'playing',
+        });
+        const laterArrival = createRequest(2, '乙');
+        const earlierInPlayback = createRequest(3, '丙');
+        // Playback continues with song 3 before song 2, so the viewer list starts at 3.
+        const playQueue = [createSong(1), createSong(3), createSong(2)];
+
+        expect(findBiliLiveRequestByViewerPosition(
+            [playing, laterArrival, earlierInPlayback], createSong(1), playQueue, 1,
+        )?.id).toBe(earlierInPlayback.id);
+        expect(findBiliLiveRequestByViewerPosition(
+            [playing, laterArrival, earlierInPlayback], createSong(1), playQueue, 2,
+        )?.id).toBe(laterArrival.id);
+        expect(findBiliLiveRequestByViewerPosition(
+            [playing, laterArrival, earlierInPlayback], createSong(1), playQueue, 3,
+        )).toBeNull();
+        expect(findBiliLiveRequestByViewerPosition([playing], createSong(1), playQueue, 1)).toBeNull();
+        expect(findBiliLiveRequestByViewerPosition([], null, [], 0)).toBeNull();
+    });
+
+    it('allows deleting own requests and moderator or anchor deleting any request', () => {
+        const target = createBiliLiveRequestQueueItem({
+            song: createSong(1), uname: '点歌人', requesterUid: 100, keyword: 'one', status: 'queued',
+        });
+
+        expect(canDeleteBiliLiveSong({
+            currentRequest: target,
+            requester: { uid: 100, uname: '点歌人新昵称' },
+            isAdmin: false,
+            isAnchor: false,
+        })).toBe(true);
+        expect(canDeleteBiliLiveSong({
+            currentRequest: target,
+            requester: { uid: 200, uname: '其他观众' },
+            isAdmin: false,
+            isAnchor: false,
+        })).toBe(false);
+        expect(canDeleteBiliLiveSong({
+            currentRequest: target,
+            requester: { uid: 200, uname: '房管' },
+            isAdmin: true,
+            isAnchor: false,
+        })).toBe(true);
+        expect(canDeleteBiliLiveSong({
+            currentRequest: target,
             requester: { uid: 300, uname: '主播' },
             isAdmin: false,
             isAnchor: true,

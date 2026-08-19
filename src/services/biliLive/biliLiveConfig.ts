@@ -348,13 +348,16 @@ export const extractSongKeyword = (text: string, keywordsCsv: string): string | 
 export type BiliLiveDanmuCommand =
     | { type: 'request'; keyword: string }
     | { type: 'cancel' }
-    | { type: 'skip' };
+    | { type: 'skip' }
+    | { type: 'delete'; position: number };
 
 /** Parses song requests and the fixed queue-control commands from one danmaku. */
 export const parseBiliLiveDanmuCommand = (text: string, keywordsCsv: string): BiliLiveDanmuCommand | null => {
     const normalized = text.trim().replace(/^[/／]\s*/, '').trim();
     if (normalized === '取消点歌') return { type: 'cancel' };
     if (normalized === '切歌') return { type: 'skip' };
+    const deleteMatch = /^删除\s*(\d+)$/.exec(normalized);
+    if (deleteMatch) return { type: 'delete', position: Number(deleteMatch[1]) };
 
     const keyword = extractSongKeyword(text, keywordsCsv);
     return keyword ? { type: 'request', keyword } : null;

@@ -66,6 +66,9 @@ export default {
     "skipped": "{{uname}} skipped the current song",
     "skipDenied": "{{uname}} may only skip their own request while it is playing",
     "skipNoSong": "There is no current song to skip",
+    "deleted": "{{uname}} deleted the request \"{{title}}\"",
+    "deleteNotFound": "There is no song request at position {{position}}",
+    "deleteDenied": "{{uname}} may only delete their own requests",
     "connectionError": "Bilibili connection error: {{error}}"
   },
   "queueViewer": {
