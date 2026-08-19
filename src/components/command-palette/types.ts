@@ -6,6 +6,7 @@ import type { HomeViewTab, LatentBackgroundTuning, LocalSong, PlayerState, Repla
 import type { AppLanguagePreference } from '../../i18n/config';
 import type { PanelTab } from '../UnifiedPanel';
 import type { SettingsModalInitialTab, SettingsSubviewId } from '../../stores/useSettingsUiStore';
+import type { AudioEqualizerModeId } from '../../utils/audioEqualizer';
 
 // src/components/command-palette/types.ts
 // Shared command palette contracts used by the registry, hook, and UI shell.
@@ -68,11 +69,13 @@ export type CommandPaletteContext = {
     toggleLoop: () => void;
     onReplayGainModeChange: (mode: ReplayGainMode) => void;
     openAudioEqualizer: () => void;
+    applyAudioSoundPreset: (modeId: AudioEqualizerModeId) => void;
     handleNextTrack: () => void;
     handlePrevTrack: () => void;
     shuffleQueue: () => void;
     toggleQueueViewer: () => void;
     toggleBiliLiveSkipIdlePlaylist: () => void;
+    clearQueue: () => void;
     playQueue: SongResult[];
     playSong: (song: SongResult, queue?: SongResult[]) => void | Promise<void>;
     canGenerateAITheme: boolean;
@@ -93,6 +96,8 @@ export type CommandPaletteContext = {
     toggleSubtitleOverlayBackground: () => void;
     alwaysShowPlayerBackButton: boolean;
     toggleAlwaysShowPlayerBackButton: () => void;
+    alwaysShowTrackSwitchButtons: boolean;
+    toggleAlwaysShowTrackSwitchButtons: () => void;
     alwaysShowMainWindowTitlebar: boolean;
     toggleAlwaysShowMainWindowTitlebar: () => void;
     toggleDaylightMode: () => void;
